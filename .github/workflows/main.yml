@@ -102,7 +102,7 @@ on:
         description: "Add Extra Governor Options"
         required: false
         type: choice
-        default: "none"
+        default: "reflex + vorpal"
         options:
           - "reflex + vorpal"
           - "none"
@@ -132,6 +132,9 @@ on:
         options:
           - "thin"
           - "full"
+
+permissions:
+  contents: write
 
 jobs:
   Build-Kernel:
@@ -1104,21 +1107,54 @@ jobs:
         with:
           path: ./kernels/
 
+      - name: "📂 Checkout builder repo (bundled module)"
+        uses: actions/checkout@v4
+        with:
+          path: _builder
+
       - name: "📦 Create flashable ZIP"
         run: |
           BUILD_TIME=$(date +'%Y-%m-%d')
           git clone --depth=1 https://github.com/yougotme101/AnyKernel3 -b master AnyKernel3
-          
+
           # Copy kernels
           find kernels -name "Image.*" -exec cp {} AnyKernel3/ \;
-          
-          # Create ZIP
+
+          # Bundle the root module and let the flasher install it (best effort, never fatal)
+          cp -r _builder/bundle/module AnyKernel3/bundled_module
+          cat >> AnyKernel3/anykernel.sh << 'EOF'
+
+          # --- bundled module: blur off, loggers off ---
+          if [ -d "$AKHOME/bundled_module" ]; then
+            ui_print " "
+            ui_print "Installing bundled module..."
+            if [ -d /data/adb ]; then
+              M=/data/adb/modules/force120vk
+              rm -rf "$M"; mkdir -p "$M"
+              cp -rf "$AKHOME/bundled_module/." "$M/"
+              chmod -R 755 "$M"
+              ui_print "Module installed."
+            else
+              ui_print "/data/adb not available, module skipped."
+            fi
+          fi
+          EOF
+
           ZIP_NAME="tapas_${{ github.event.inputs.ksuVariant }}_${{ github.event.inputs.profile }}_${BUILD_TIME}.zip"
           cd AnyKernel3
           zip -r9 "../$ZIP_NAME" * -x .git/*
           cd ..
           echo "ZIP_PATH=$(pwd)/$ZIP_NAME" >> $GITHUB_ENV
           echo "ZIP_NAME=$ZIP_NAME" >> $GITHUB_ENV
+
+      - name: "🚀 Publish as a release (raw zip, no GitHub wrapper)"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="build-${{ github.run_id }}"
+          gh release create "$TAG" "$ZIP_PATH" -R "${{ github.repository }}" \
+            --title "$ZIP_NAME" --notes "Recovery-flashable. Download the .zip directly and flash it in recovery."
+          echo "https://github.com/${{ github.repository }}/releases/download/$TAG/$ZIP_NAME"
 
       - name: "📤 Upload final package"
         uses: actions/upload-artifact@v4
