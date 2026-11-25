@@ -18,6 +18,15 @@ for p in /sys/devices/system/cpu/cpufreq/policy*; do
   grep -qw "$GOV" "$p/scaling_available_governors" 2>/dev/null && w "$p/scaling_governor" "$GOV"
 done
 
+# Foreground app gets scheduling priority: latency-sensitive placement for top-app (no freq pinning)
+for g in top-app; do
+  w /dev/cpuctl/$g/cpu.uclamp.latency_sensitive 1
+done
+
+# Multitasking: stop Android 12+ from killing background child processes
+$S put global settings_enable_monitor_phantom_procs false
+cmd device_config put activity_manager max_phantom_processes 2147483647 >/dev/null 2>&1
+
 # I/O
 for b in /sys/block/sd[a-z] /sys/block/mmcblk[0-9]; do
   [ -d "$b/queue" ] || continue

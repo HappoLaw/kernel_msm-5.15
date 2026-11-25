@@ -1017,7 +1017,7 @@ jobs:
           OLD=$(grep '^CONFIG_CMDLINE=' "$CFG" | tail -1 | sed 's/^CONFIG_CMDLINE="//;s/"$//')
           drop CMDLINE
           NET="sysctl.net.ipv4.tcp_congestion_control=bbr sysctl.net.ipv4.tcp_slow_start_after_idle=0 sysctl.net.ipv4.tcp_fastopen=3 sysctl.net.ipv4.tcp_no_metrics_save=1 sysctl.net.ipv4.tcp_mtu_probing=1 sysctl.net.ipv4.tcp_fin_timeout=20"
-          LITE="mitigations=off nowatchdog nosoftlockup nmi_watchdog=0 quiet loglevel=0 printk.devkmsg=off init_on_alloc=0 init_on_free=0 randomize_kstack_offset=off tracing_off noirqdebug"
+          LITE="mitigations=off nowatchdog nosoftlockup nmi_watchdog=0 quiet loglevel=0 printk.devkmsg=off init_on_alloc=0 init_on_free=0 randomize_kstack_offset=off tracing_off noirqdebug cpuidle.governor=teo"
           echo "CONFIG_CMDLINE=\"$OLD $LITE $NET\"" >> "$CFG"
           grep -q '^CONFIG_CMDLINE_EXTEND=y' "$CFG" || echo "CONFIG_CMDLINE_EXTEND=y" >> "$CFG"
 

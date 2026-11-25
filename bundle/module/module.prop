@@ -1,6 +1,6 @@
 id=force120vk
 name=Tapas Lite Tweaks
-version=v4.0
-versionCode=20
+version=v4.1
+versionCode=21
 author=you
 description=Blur off (props + settings), loggers off, mq-deadline IO, Vorpal governor if present. Bundled with the kernel zip. Writes /sdcard/blur_diag.txt once.
