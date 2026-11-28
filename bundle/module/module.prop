@@ -1,6 +1,6 @@
 id=force120vk
 name=Tapas Lite Tweaks
-version=v4.2
-versionCode=22
+version=v4.3
+versionCode=23
 author=you
-description=SystemUI+launcher top priority, TEO idle, no-kill background procs, loggers off, mq-deadline IO, Vorpal governor. No blur tweaks. Action button re-applies priority.
+description=One-shot at boot: SystemUI+launcher priority, vorpal governor, mq-deadline, no-kill background procs, loggers off. Nothing keeps running.
