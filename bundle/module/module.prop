@@ -1,6 +1,6 @@
 id=force120vk
 name=Tapas Lite Tweaks
-version=v4.1
-versionCode=21
+version=v4.2
+versionCode=22
 author=you
-description=Blur off (props + settings), loggers off, mq-deadline IO, Vorpal governor if present. Bundled with the kernel zip. Writes /sdcard/blur_diag.txt once.
+description=SystemUI+launcher top priority, TEO idle, no-kill background procs, loggers off, mq-deadline IO, Vorpal governor. No blur tweaks. Action button re-applies priority.
