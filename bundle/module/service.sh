@@ -15,9 +15,9 @@ if [ ! -f /data/adb/force120vk.unblur ]; then
   : > /data/adb/force120vk.unblur
 fi
 
-# governor: vorpal if present (no frequency pinning)
+# governor: vorpal (no frequency pinning)
 for p in /sys/devices/system/cpu/cpufreq/policy*; do
-  grep -qw "$GOV" "$p/scaling_available_governors" 2>/dev/null && w "$p/scaling_governor" "$GOV"
+  w "$p/scaling_governor" "$GOV"
 done
 
 # foreground app: latency-sensitive placement
