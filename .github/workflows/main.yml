@@ -110,7 +110,7 @@ on:
         description: "Compiler optimization level"
         required: true
         type: choice
-        default: "O3"
+        default: "O2"
         options:
           - "default"
           - "O2"
