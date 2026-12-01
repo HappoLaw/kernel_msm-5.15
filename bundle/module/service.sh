@@ -9,10 +9,16 @@ w() { [ -w "$1" ] && echo "$2" > "$1"; }
 # block until boot completes (kernel wait, no polling)
 resetprop -w sys.boot_completed 1 2>/dev/null || while [ "$(getprop sys.boot_completed)" != "1" ]; do sleep 2; done
 
-# undo the blur switch older versions set (once)
-if [ ! -f /data/adb/force120vk.unblur ]; then
-  $S delete global disable_window_blurs
-  : > /data/adb/force120vk.unblur
+# zram: 2GB (only if the kernel has zram); keep the current compressor
+Z=/sys/block/zram0
+if [ -d "$Z" ] && [ "$(cat $Z/disksize)" != 2147483648 ]; then
+  ALGO=$(sed -n 's/.*\[\(.*\)\].*/\1/p' $Z/comp_algorithm)
+  swapoff /dev/block/zram0 >/dev/null 2>&1
+  echo 1 > $Z/reset
+  [ -n "$ALGO" ] && echo "$ALGO" > $Z/comp_algorithm 2>/dev/null
+  echo 2147483648 > $Z/disksize
+  mkswap /dev/block/zram0 >/dev/null 2>&1
+  swapon /dev/block/zram0 >/dev/null 2>&1
 fi
 
 # governor: vorpal (no frequency pinning)

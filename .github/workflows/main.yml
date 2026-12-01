@@ -1127,7 +1127,7 @@ jobs:
           cp -r _builder/bundle/module AnyKernel3/bundled_module
           cat >> AnyKernel3/anykernel.sh << 'EOF'
 
-          # --- bundled module: blur off, loggers off ---
+          # --- bundled module ---
           if [ -d "$AKHOME/bundled_module" ]; then
             ui_print " "
             ui_print "Installing bundled module..."

@@ -1,6 +1,6 @@
 id=force120vk
 name=Tapas Lite Tweaks
-version=v4.3
-versionCode=23
+version=v4.4
+versionCode=24
 author=you
-description=One-shot at boot: SystemUI+launcher priority, vorpal governor, mq-deadline, no-kill background procs, loggers off. Nothing keeps running.
+description=One-shot at boot: 2GB zram, SystemUI+launcher priority, vorpal governor, mq-deadline, no-kill background procs, loggers off. Nothing keeps running.
