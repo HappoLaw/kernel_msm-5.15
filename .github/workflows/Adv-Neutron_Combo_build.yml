@@ -628,9 +628,13 @@ jobs:
         run: |
           set -euo pipefail
 
+          # Pin the upstream Droidspaces source so kernel builds are reproducible.
+          DROIDSPACES_COMMIT="7103b9f8aa9f2b45560b52b696c722d5a6ec1e6e"
           PATCH_FILE="/tmp/droidspaces-sysvipc-kabi.patch"
-          PATCH_URL="https://raw.githubusercontent.com/ravindu644/Droidspaces-OSS/main/Documentation/resources/kernel-patches/GKI/below-kernel-6.12/001.GKI-below-6.12-fix_sysvipc_kabi_6_7_8.patch"
+          PATCH_URL="https://raw.githubusercontent.com/ravindu644/Droidspaces-OSS/${DROIDSPACES_COMMIT}/Documentation/resources/kernel-patches/GKI/below-kernel-6.12/001.GKI-below-6.12-fix_sysvipc_kabi_6_7_8.patch"
           CONFIG_FILE="arch/arm64/configs/${{ env.DEFCONFIG_NAME }}"
+
+          echo "📌 Droidspaces source pinned to ${DROIDSPACES_COMMIT}"
 
           test -f "$CONFIG_FILE" || {
             echo "❌ Droidspaces: defconfig not found: $CONFIG_FILE"
@@ -659,14 +663,24 @@ jobs:
           set_config CONFIG_DEVTMPFS y
           set_config CONFIG_NETFILTER_XT_MATCH_ADDRTYPE y
 
-          echo "⚙️ Enabling recommended Droidspaces options..."
+          echo "⚙️ Enabling recommended Droidspaces GKI options..."
           set_config CONFIG_USER_NS y
           set_config CONFIG_IP6_NF_NAT y
           set_config CONFIG_IP6_NF_TARGET_MASQUERADE y
           set_config CONFIG_MACVLAN y
+          set_config CONFIG_IP_NF_TARGET_REJECT y
+          set_config CONFIG_IP6_NF_TARGET_REJECT y
+          set_config CONFIG_NETFILTER_XT_TARGET_LOG y
+          set_config CONFIG_NETFILTER_XT_MATCH_RECENT y
+          set_config CONFIG_IP_SET y
+          set_config CONFIG_IP_SET_HASH_IP y
+          set_config CONFIG_IP_SET_HASH_NET y
+          set_config CONFIG_NETFILTER_XT_SET y
+          set_config CONFIG_TMPFS_POSIX_ACL y
+          set_config CONFIG_TMPFS_XATTR y
 
           echo "🔎 Droidspaces defconfig values:"
-          grep -E '^(CONFIG_(SYSVIPC|POSIX_MQUEUE|IPC_NS|PID_NS|DEVTMPFS|NETFILTER_XT_MATCH_ADDRTYPE|USER_NS|IP6_NF_NAT|IP6_NF_TARGET_MASQUERADE|MACVLAN)=)' "$CONFIG_FILE"
+          grep -E '^(CONFIG_(SYSVIPC|POSIX_MQUEUE|IPC_NS|PID_NS|DEVTMPFS|NETFILTER_XT_MATCH_ADDRTYPE|USER_NS|IP6_NF_NAT|IP6_NF_TARGET_MASQUERADE|MACVLAN|IP_NF_TARGET_REJECT|IP6_NF_TARGET_REJECT|NETFILTER_XT_TARGET_LOG|NETFILTER_XT_MATCH_RECENT|IP_SET|IP_SET_HASH_IP|IP_SET_HASH_NET|NETFILTER_XT_SET|TMPFS_POSIX_ACL|TMPFS_XATTR)=)' "$CONFIG_FILE"
 
           rm -f "$PATCH_FILE"
           echo "🎉 Droidspaces GKI 5.15 configuration complete!"
@@ -1140,6 +1154,32 @@ jobs:
               exit 1
             fi
             echo "✅ $symbol=y"
+          done
+
+          RECOMMENDED_CONFIGS=(
+            CONFIG_USER_NS
+            CONFIG_IP6_NF_NAT
+            CONFIG_IP6_NF_TARGET_MASQUERADE
+            CONFIG_MACVLAN
+            CONFIG_IP_NF_TARGET_REJECT
+            CONFIG_IP6_NF_TARGET_REJECT
+            CONFIG_NETFILTER_XT_TARGET_LOG
+            CONFIG_NETFILTER_XT_MATCH_RECENT
+            CONFIG_IP_SET
+            CONFIG_IP_SET_HASH_IP
+            CONFIG_IP_SET_HASH_NET
+            CONFIG_NETFILTER_XT_SET
+            CONFIG_TMPFS_POSIX_ACL
+            CONFIG_TMPFS_XATTR
+          )
+
+          for symbol in "${RECOMMENDED_CONFIGS[@]}"; do
+            if grep -qx "${symbol}=y" "$CONFIG_OUT"; then
+              echo "✅ Recommended: ${symbol}=y"
+            else
+              echo "⚠️ Recommended option unavailable or disabled: ${symbol}"
+              grep -E "^(# ${symbol} is not set|${symbol}=)" "$CONFIG_OUT" || true
+            fi
           done
 
           echo "🎉 Required Droidspaces options are present in the final kernel config!"
