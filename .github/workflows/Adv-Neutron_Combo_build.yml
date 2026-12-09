@@ -28,11 +28,6 @@ on:
         required: false
         type: string
         default: ""
-      spoofKernelVersion:
-        description: "SUSFS spoofed uname kernel release (runtime SUSFS configuration required)"
-        required: false
-        type: string
-        default: ""
       buildKSU:
         description: "Build KSU variant?"
         required: true
