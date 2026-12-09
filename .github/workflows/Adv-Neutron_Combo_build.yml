@@ -47,7 +47,7 @@ on:
           - "KowSU"
           - "SukiSU"
           - "BakaSU"
-          - "MamboSU (Fixed)"
+          - "MamboSU"
           - "KSU-Next"
           - "KSU-Next(SUSFS)"
       susfsSupport:
