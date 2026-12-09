@@ -700,7 +700,12 @@ jobs:
         if: github.event.inputs.NoMountSupport == 'yes'
         working-directory: ./${{ env.kernelDir }}/${{ env.kernelName }}
         run: |
-          curl -LSs "https://raw.githubusercontent.com/maxsteeel/nomount/refs/heads/dev/kernel/setup.sh" | bash -
+          curl -LSs "https://raw.githubusercontent.com/maxsteeel/nomount/6849f00a342b80338fb4398765f75f014dbcd557/kernel/setup.sh" | bash -s 6849f00a342b80338fb4398765f75f014dbcd557
+
+          CONFIG_FILE="arch/arm64/configs/${{ env.DEFCONFIG_NAME }}"
+          sed -i '/^CONFIG_NOMOUNT=/d; /^# CONFIG_NOMOUNT is not set$/d' "$CONFIG_FILE"
+          echo "CONFIG_NOMOUNT=y" >> "$CONFIG_FILE"
+          echo "✅ NoMount pinned to 6849f00a342b80338fb4398765f75f014dbcd557 and enabled in defconfig"
      
       - name: "🔧 Setup KernelSU"
         if: matrix.variant == 'ksu' && github.event.inputs.ksuVariant == 'KernelSU'
