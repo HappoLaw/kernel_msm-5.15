@@ -822,10 +822,24 @@ jobs:
         if: matrix.variant == 'ksu' && github.event.inputs.susfsSupport == 'Enabled'
         working-directory: ./${{ env.kernelDir }}/${{ env.kernelName }}
         run: |
-          echo "📥 Downloading SUSFS kernel patch..."
-          # Clone SUSFS4KSU for kernel patches only (not KSU integration)
-          echo "📦 Cloning SUSFS4KSU for kernel patches..."
-          git clone --depth=1 https://gitlab.com/simonpunk/susfs4ksu.git -b gki-android13-5.15
+          echo "📥 Downloading SUSFS v2.4.0 kernel patch..."
+          # Pin the Android 13 / 5.15 SUSFS source for reproducible builds.
+          SUSFS_REPO="https://gitlab.com/simonpunk/susfs4ksu.git"
+          SUSFS_COMMIT="c1d1da42b74771944207ec45aaceff9c57e84985"
+
+          echo "📦 Fetching SUSFS v2.4.0 (GKI Android 13 / 5.15)..."
+          mkdir -p susfs4ksu
+          git -C susfs4ksu init
+          git -C susfs4ksu remote add origin "$SUSFS_REPO"
+          git -C susfs4ksu fetch --depth=1 origin "$SUSFS_COMMIT"
+          git -C susfs4ksu checkout --detach FETCH_HEAD
+
+          ACTUAL_SUSFS_COMMIT="$(git -C susfs4ksu rev-parse HEAD)"
+          test "$ACTUAL_SUSFS_COMMIT" = "$SUSFS_COMMIT" || {
+            echo "❌ SUSFS commit mismatch: $ACTUAL_SUSFS_COMMIT"
+            exit 1
+          }
+          echo "✅ SUSFS source pinned to $ACTUAL_SUSFS_COMMIT"
 
           # echo "☣️ Applying namespace.c Fake Patch (if applicable)"
           # if grep -q '^#include <trace/hooks/blk.h>$' fs/namespace.c; then
