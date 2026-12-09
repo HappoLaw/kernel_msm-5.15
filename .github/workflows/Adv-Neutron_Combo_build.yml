@@ -1061,6 +1061,38 @@ jobs:
             STRIP=llvm-strip \
             -j$(nproc --all)
 
+      - name: "🔎 Verify Droidspaces kernel config"
+        working-directory: ${{ env.WORK_DIR }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          CONFIG_OUT="out/.config"
+          test -s "$CONFIG_OUT" || {
+            echo "❌ Final kernel .config not found: $CONFIG_OUT"
+            exit 1
+          }
+
+          REQUIRED_CONFIGS=(
+            CONFIG_SYSVIPC
+            CONFIG_POSIX_MQUEUE
+            CONFIG_IPC_NS
+            CONFIG_PID_NS
+            CONFIG_DEVTMPFS
+            CONFIG_NETFILTER_XT_MATCH_ADDRTYPE
+          )
+
+          for symbol in "${REQUIRED_CONFIGS[@]}"; do
+            if ! grep -qx "${symbol}=y" "$CONFIG_OUT"; then
+              echo "❌ Droidspaces requirement missing or disabled: $symbol"
+              grep -E "^(# ${symbol} is not set|${symbol}=)" "$CONFIG_OUT" || true
+              exit 1
+            fi
+            echo "✅ $symbol=y"
+          done
+
+          echo "🎉 Required Droidspaces options are present in the final kernel config!"
+
       - name: "📦 Prepare artifact"
         working-directory: ${{ env.WORK_DIR }}
         run: |
@@ -1141,7 +1173,7 @@ jobs:
          • Build Type: \`${{ github.event.inputs.buildKSU }}\`${KSU_TEXT}
          • SUSFS: \`${{ github.event.inputs.susfsSupport }} (GKI A13.5-15)\`
          • BBG: \`Enabled\`
-         • Droidspaces: \`Enabled\`
+         • Droidspaces: `Configured (build-time; runtime check required)`
          • Local Version: \`${{ github.event.inputs.localVersion }}\`
          • Build Tools: \`${{ github.event.inputs.buildToolchains }}\`
          • Manager: \`${{ github.event.inputs.ksuVariant }}\`
@@ -1171,7 +1203,7 @@ jobs:
          • Build Type: \`${{ github.event.inputs.buildKSU }}\`${KSU_TEXT}
          • SUSFS: \`${{ github.event.inputs.susfsSupport }} (GKI A13.5-15)\`
          • BBG: \`Enabled\`
-         • Droidspaces: \`Enabled\`
+         • Droidspaces: `Configured (build-time; runtime check required)`
          • Local Version: \`${{ github.event.inputs.localVersion }}\`
          • Build Tools: \`${{ github.event.inputs.buildToolchains }}\`
          • Manager: \`${{ github.event.inputs.ksuVariant }}\`
