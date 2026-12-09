@@ -1067,7 +1067,12 @@ jobs:
         run: |
           set -euo pipefail
 
-          CONFIG_OUT="out/.config"
+          if [ "${{ github.event.inputs.buildToolchains }}" = "custom-tools" ]; then
+            CONFIG_OUT="${{ env.kernelDir }}/${{ env.kernelName }}/${{ env.OUT_DIR }}/.config"
+          else
+            CONFIG_OUT="out/.config"
+          fi
+
           test -s "$CONFIG_OUT" || {
             echo "❌ Final kernel .config not found: $CONFIG_OUT"
             exit 1
