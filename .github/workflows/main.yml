@@ -58,6 +58,22 @@ on:
         options:
           - "Yes"
           - "No"
+      noMountSupport:
+        description: "Enable NoMount (KSU variant only)?"
+        required: true
+        type: choice
+        default: "No"
+        options:
+          - "Yes"
+          - "No"
+      droidSpacesSupport:
+        description: "Enable Droid Spaces kernel support?"
+        required: true
+        type: choice
+        default: "No"
+        options:
+          - "Yes"
+          - "No"
       tickRate:
         description: "Kernel timer frequency (Hz)"
         required: true
@@ -409,6 +425,71 @@ jobs:
           echo "CONFIG_KSU=y" >> "$CONFIG_FILE"
 
           echo "✅ $ROOT_MANAGER integration step completed"
+
+      - name: "🧩 Setup NoMount (KSU only)"
+        if: matrix.variant == 'ksu' && inputs.noMountSupport == 'Yes'
+        working-directory: ./${{ env.kernelDir }}/${{ env.kernelName }}
+        run: |
+          set -euo pipefail
+
+          NOMOUNT_REPO="https://github.com/maxsteeel/nomount.git"
+          NOMOUNT_COMMIT="6849f00a342b80338fb4398765f75f014dbcd557"
+
+          git clone --filter=blob:none "$NOMOUNT_REPO" NoMount
+          git -C NoMount checkout --detach "$NOMOUNT_COMMIT"
+
+          mkdir -p fs
+          ln -sfn ../NoMount/kernel/src fs/nomount
+
+          grep -qE '(^|[[:space:]])nomount/' fs/Makefile \
+            || echo 'obj-$(CONFIG_NOMOUNT) += nomount/' >> fs/Makefile
+
+          grep -qF 'source "fs/nomount/Kconfig"' fs/Kconfig \
+            || echo 'source "fs/nomount/Kconfig"' >> fs/Kconfig
+
+          CONFIG_FILE="arch/arm64/configs/${{ env.DEFCONFIG_NAME }}"
+          sed -i '/^CONFIG_NOMOUNT=/d; /^# CONFIG_NOMOUNT is not set$/d' "$CONFIG_FILE"
+          echo "CONFIG_NOMOUNT=y" >> "$CONFIG_FILE"
+
+          test -f fs/nomount/Kconfig
+          test -f fs/nomount/Makefile
+          echo "✅ NoMount source and Kconfig/Makefile wiring added"
+
+      - name: "🐧 Setup Droid Spaces kernel support"
+        if: inputs.droidSpacesSupport == 'Yes'
+        working-directory: ./${{ env.kernelDir }}/${{ env.kernelName }}
+        run: |
+          set -euo pipefail
+
+          PATCH_URL="https://raw.githubusercontent.com/ravindu644/Droidspaces-OSS/main/Documentation/resources/kernel-patches/GKI/below-kernel-6.12/001.GKI-below-6.12-fix_sysvipc_kabi_6_7_8.patch"
+          PATCH_FILE="$RUNNER_TEMP/droidspaces-sysvipc-kabi.patch"
+          curl -fL --retry 3 "$PATCH_URL" -o "$PATCH_FILE"
+
+          patch --dry-run --batch -p1 < "$PATCH_FILE"
+          patch --batch -p1 < "$PATCH_FILE"
+
+          CONFIG_FILE="arch/arm64/configs/${{ env.DEFCONFIG_NAME }}"
+          for option in CONFIG_SYSVIPC CONFIG_POSIX_MQUEUE CONFIG_IPC_NS CONFIG_PID_NS CONFIG_DEVTMPFS CONFIG_NETFILTER_XT_MATCH_ADDRTYPE CONFIG_USER_NS CONFIG_IP6_NF_NAT CONFIG_IP6_NF_TARGET_MASQUERADE CONFIG_MACVLAN CONFIG_TMPFS_POSIX_ACL CONFIG_TMPFS_XATTR; do
+            sed -i "/^${option}=/d; /^# ${option} is not set$/d" "$CONFIG_FILE"
+          done
+
+          cat >> "$CONFIG_FILE" <<'EOF'
+          # Droid Spaces - GKI 5.15 ABI-safe base support
+          CONFIG_SYSVIPC=y
+          CONFIG_POSIX_MQUEUE=y
+          CONFIG_IPC_NS=y
+          CONFIG_PID_NS=y
+          CONFIG_DEVTMPFS=y
+          CONFIG_NETFILTER_XT_MATCH_ADDRTYPE=y
+          CONFIG_USER_NS=y
+          CONFIG_IP6_NF_NAT=y
+          CONFIG_IP6_NF_TARGET_MASQUERADE=y
+          CONFIG_MACVLAN=y
+          CONFIG_TMPFS_POSIX_ACL=y
+          CONFIG_TMPFS_XATTR=y
+          EOF
+
+          echo "✅ Droid Spaces GKI 5.15 KABI patch and base config added"
 
       - name: "🧩 Apply SUSFS patches"
         if: matrix.variant == 'ksu' && inputs.susfsSupport == 'Yes'
