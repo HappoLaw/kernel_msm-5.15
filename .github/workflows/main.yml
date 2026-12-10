@@ -175,7 +175,7 @@ jobs:
           TICK_RATE="${{ inputs.tickRate }}"
           sed -i '/^CONFIG_HZ=/d; /^CONFIG_HZ_[0-9]*=/d; /^# CONFIG_HZ_[0-9]* is not set$/d' "$CONFIG_FILE"
           case "$TICK_RATE" in
-            100|250|300|1000)
+            100|250|300|500|600|750|1000)
               echo "CONFIG_HZ_${TICK_RATE}=y" >> "$CONFIG_FILE"
               echo "CONFIG_HZ=${TICK_RATE}" >> "$CONFIG_FILE"
               ;;
