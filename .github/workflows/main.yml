@@ -37,11 +37,26 @@ on:
           - "noksu"
           - "ksu"
           - "both"
-      susfsSupport:
-        description: "Add SUSFS support?"
+      rootManager:
+        description: "Select Root Manager"
         required: true
-        type: boolean
-        default: false
+        type: choice
+        default: "ReSukiSU"
+        options:
+          - "ReSukiSU"
+          - "KernelSU"
+          - "BakaSU"
+          - "KowSU"
+          - "KernelSU Next"
+          - "MamboSU"
+      susfsSupport:
+        description: "Enable SUSFS support?"
+        required: true
+        type: choice
+        default: "No"
+        options:
+          - "Yes"
+          - "No"
 
 jobs:
   Build-Kernel:
@@ -134,28 +149,48 @@ jobs:
           CONFIG_TMPFS_POSIX_ACL=y
           EOF
 
-      - name: "🔧 Setup ReSukiSU"
+      - name: "🔧 Setup Root Manager"
         if: matrix.variant == 'ksu'
         working-directory: ./${{ env.kernelDir }}/${{ env.kernelName }}
+        env:
+          ROOT_MANAGER: ${{ inputs.rootManager }}
         run: |
-          rm -rf ./KernelSU ./drivers/kernelsu
+          rm -rf ./KernelSU ./KernelSU-Next ./drivers/kernelsu
 
-          echo "📦 Installing KSU..."
-          curl -LSs "https://raw.githubusercontent.com/ReSukiSU/ReSukiSU/main/kernel/setup.sh" | bash -s main
-
-          echo "✔ KSU installed successfully"
+          echo "📦 Installing Root Manager: $ROOT_MANAGER"
+          case "$ROOT_MANAGER" in
+            "ReSukiSU")
+              curl -LSs "https://raw.githubusercontent.com/ReSukiSU/ReSukiSU/main/kernel/setup.sh" | bash -s main
+              ;;
+            "KernelSU")
+              curl -LSs "https://raw.githubusercontent.com/tiann/KernelSU/main/kernel/setup.sh" | bash -s main
+              ;;
+            "BakaSU")
+              curl -LSs "https://raw.githubusercontent.com/Baka-SU/BakaSU/main/kernel/setup.sh" | bash -s main
+              ;;
+            "KowSU")
+              curl -LSs "https://raw.githubusercontent.com/KOWX712/KernelSU/main/kernel/setup.sh" | bash -s main
+              ;;
+            "KernelSU Next")
+              curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh" | bash -
+              ;;
+            "MamboSU")
+              curl -LSs "https://raw.githubusercontent.com/RapliVx/KernelSU/refs/heads/master/kernel/setup.sh" | bash -s master
+              ;;
+            *)
+              echo "❌ Unsupported Root Manager: $ROOT_MANAGER"
+              exit 1
+              ;;
+          esac
 
           CONFIG_FILE="arch/arm64/configs/${{ env.DEFCONFIG_NAME }}"
           sed -i '/^CONFIG_KSU=/d; /^# CONFIG_KSU is not set$/d' "$CONFIG_FILE"
           echo "CONFIG_KSU=y" >> "$CONFIG_FILE"
 
-          if [ ! -L "drivers/kernelsu" ]; then
-            ln -sf ../KernelSU drivers/kernelsu
-            echo "✔ Created drivers/kernelsu symlink"
-          fi
+          echo "✅ $ROOT_MANAGER integration step completed"
 
       - name: "🧩 Apply SUSFS patches"
-        if: inputs.susfsSupport
+        if: inputs.susfsSupport == 'Yes'
         working-directory: ./${{ env.kernelDir }}/${{ env.kernelName }}
         run: |
           # Clone SUSFS4KSU for kernel patches only (not KSU integration)
@@ -308,7 +343,7 @@ jobs:
           find kernels -name "Image.*" -exec cp {} AnyKernel3/ \;
           
           # Create ZIP
-          ZIP_NAME="Anykernel3_ReSukiSU_${{ github.event.inputs.kernelBranch }}_${BUILD_TIME}.zip"
+          ZIP_NAME="Anykernel3_${{ inputs.rootManager }}_${{ github.event.inputs.kernelBranch }}_${BUILD_TIME}.zip"
           cd AnyKernel3
           zip -r9 "../$ZIP_NAME" * -x .git/*
           cd ..
@@ -327,7 +362,7 @@ jobs:
         run: |
           if [[ -f "${{ env.ZIP_PATH }}" ]]; then
             curl -s -F document=@"${{ env.ZIP_PATH }}" \
-                 -F caption="✅ Kernel Build Complete (ReSukiSU) - $(date '+%Y-%m-%d %H:%M:%S')" \
+                 -F caption="✅ Kernel Build Complete (${{ inputs.rootManager }}) - $(date '+%Y-%m-%d %H:%M:%S')" \
                  -F chat_id=${{ secrets.TELEGRAM_USER_ID }} \
                  "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendDocument"
           else
