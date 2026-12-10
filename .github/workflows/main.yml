@@ -385,46 +385,92 @@ jobs:
 
           echo "✅ Reflex + Vorpal governors injected successfully"
 
-      - name: "🔧 Setup Root Manager"
-        if: matrix.variant == 'ksu'
+      - name: "🔧 Setup KernelSU"
+        if: matrix.variant == 'ksu' && inputs.rootManager == 'KernelSU'
         working-directory: ./${{ env.kernelDir }}/${{ env.kernelName }}
-        env:
-          ROOT_MANAGER: ${{ inputs.rootManager }}
         run: |
           set -euo pipefail
           rm -rf ./KernelSU ./KernelSU-Next ./drivers/kernelsu
-
-          echo "📦 Installing Root Manager: $ROOT_MANAGER"
-          case "$ROOT_MANAGER" in
-            "SukiSU-Ultra")
-              curl -fLSs "https://raw.githubusercontent.com/SukiSU-Ultra/SukiSU-Ultra/main/kernel/setup.sh" | bash -s main
-              ;;
-            "KernelSU")
-              curl -fLSs "https://raw.githubusercontent.com/tiann/KernelSU/main/kernel/setup.sh" | bash -s main
-              ;;
-            "BakaSU")
-              curl -fLSs "https://raw.githubusercontent.com/Baka-SU/BakaSU/main/kernel/setup.sh" | bash -s main
-              ;;
-            "KowSU")
-              curl -fLSs "https://raw.githubusercontent.com/KOWX712/KernelSU/main/kernel/setup.sh" | bash -s main
-              ;;
-            "KernelSU Next")
-              curl -fLSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh" | bash -
-              ;;
-            "MamboSU")
-              curl -fLSs "https://raw.githubusercontent.com/RapliVx/KernelSU/refs/heads/master/kernel/setup.sh" | bash -s master
-              ;;
-            *)
-              echo "❌ Unsupported Root Manager: $ROOT_MANAGER"
-              exit 1
-              ;;
-          esac
-
+          echo "📦 Installing KernelSU..."
+          curl -fLSs "https://raw.githubusercontent.com/tiann/KernelSU/main/kernel/setup.sh" | bash -
           CONFIG_FILE="arch/arm64/configs/${{ env.DEFCONFIG_NAME }}"
           sed -i '/^CONFIG_KSU=/d; /^# CONFIG_KSU is not set$/d' "$CONFIG_FILE"
           echo "CONFIG_KSU=y" >> "$CONFIG_FILE"
+          echo "✅ KernelSU setup complete!"
 
-          echo "✅ $ROOT_MANAGER integration step completed"
+      - name: "🔧 Setup KowSU"
+        if: matrix.variant == 'ksu' && inputs.rootManager == 'KowSU'
+        working-directory: ./${{ env.kernelDir }}/${{ env.kernelName }}
+        run: |
+          set -euo pipefail
+          rm -rf ./KernelSU ./KernelSU-Next ./drivers/kernelsu
+          echo "📦 Installing KowSU..."
+          curl -fLSs "https://raw.githubusercontent.com/KOWX712/KernelSU/main/kernel/setup.sh" | bash -s master
+          CONFIG_FILE="arch/arm64/configs/${{ env.DEFCONFIG_NAME }}"
+          sed -i '/^CONFIG_KSU=/d; /^# CONFIG_KSU is not set$/d' "$CONFIG_FILE"
+          echo "CONFIG_KSU=y" >> "$CONFIG_FILE"
+          echo "✅ KowSU setup complete!"
+
+      - name: "🔧 Setup SukiSU-Ultra"
+        if: matrix.variant == 'ksu' && inputs.rootManager == 'SukiSU-Ultra'
+        working-directory: ./${{ env.kernelDir }}/${{ env.kernelName }}
+        run: |
+          set -euo pipefail
+          rm -rf ./KernelSU ./KernelSU-Next ./drivers/kernelsu
+          echo "📦 Installing SukiSU-Ultra..."
+          curl -fLSs "https://raw.githubusercontent.com/SukiSU-Ultra/SukiSU-Ultra/main/kernel/setup.sh" | bash -s susfs_new
+          CONFIG_FILE="arch/arm64/configs/${{ env.DEFCONFIG_NAME }}"
+          sed -i '/^CONFIG_KSU=/d; /^# CONFIG_KSU is not set$/d' "$CONFIG_FILE"
+          echo "CONFIG_KSU=y" >> "$CONFIG_FILE"
+          echo "✅ SukiSU-Ultra setup complete!"
+
+      - name: "🔧 Setup BakaSU"
+        if: matrix.variant == 'ksu' && inputs.rootManager == 'BakaSU'
+        working-directory: ./${{ env.kernelDir }}/${{ env.kernelName }}
+        run: |
+          set -euo pipefail
+          rm -rf ./KernelSU ./KernelSU-Next ./drivers/kernelsu
+          echo "📦 Installing BakaSU..."
+          curl -fLSs "https://raw.githubusercontent.com/Baka-SU/BakaSU/main/kernel/setup.sh" | bash -s
+          CONFIG_FILE="arch/arm64/configs/${{ env.DEFCONFIG_NAME }}"
+          sed -i '/^CONFIG_KSU=/d; /^# CONFIG_KSU is not set$/d' "$CONFIG_FILE"
+          echo "CONFIG_KSU=y" >> "$CONFIG_FILE"
+          echo "✅ BakaSU setup complete!"
+
+      - name: "🔧 Setup MamboSU"
+        if: matrix.variant == 'ksu' && inputs.rootManager == 'MamboSU'
+        working-directory: ./${{ env.kernelDir }}/${{ env.kernelName }}
+        run: |
+          set -euo pipefail
+          rm -rf ./KernelSU ./KernelSU-Next ./drivers/kernelsu
+          echo "📦 Installing MamboSU..."
+          curl -fLSs "https://raw.githubusercontent.com/RapliVx/KernelSU/master/kernel/setup.sh" | bash -s master
+          CONFIG_FILE="arch/arm64/configs/${{ env.DEFCONFIG_NAME }}"
+          sed -i '/^CONFIG_KSU=/d; /^# CONFIG_KSU is not set$/d; /^CONFIG_KPROBES=/d; /^CONFIG_EXT4_FS=/d' "$CONFIG_FILE"
+          cat >> "$CONFIG_FILE" <<'EOF'
+          CONFIG_KSU=y
+          CONFIG_KPROBES=y
+          CONFIG_EXT4_FS=y
+          EOF
+          echo "✅ MamboSU setup complete!"
+
+      - name: "🔧 Setup KernelSU Next (Multi-Manager)"
+        if: matrix.variant == 'ksu' && inputs.rootManager == 'KernelSU Next'
+        working-directory: ./${{ env.kernelDir }}/${{ env.kernelName }}
+        run: |
+          set -euo pipefail
+          rm -rf ./KernelSU ./KernelSU-Next ./drivers/kernelsu
+          echo "📦 Installing KernelSU-Next (pershoot/dev)..."
+          curl -fLSs "https://raw.githubusercontent.com/pershoot/KernelSU-Next/dev/kernel/setup.sh" | bash -s dev
+          echo "📥 Applying Multi-Manager patch..."
+          curl -fLSs "https://raw.githubusercontent.com/RapliVx/kernel_builder/refs/heads/main/patch/ksun-add-more-managers-support.patch" | patch -p1 -d KernelSU-Next
+          if [ ! -L "drivers/kernelsu" ]; then
+            ln -sf ../KernelSU-Next drivers/kernelsu
+          fi
+          CONFIG_FILE="arch/arm64/configs/${{ env.DEFCONFIG_NAME }}"
+          sed -i '/^CONFIG_KSU=/d; /^# CONFIG_KSU is not set$/d' "$CONFIG_FILE"
+          echo "CONFIG_KSU=y" >> "$CONFIG_FILE"
+          echo "✅ KernelSU-Next Multi-Manager setup complete!"
 
       - name: "🧩 Setup NoMount (KSU only)"
         if: matrix.variant == 'ksu' && inputs.noMountSupport == 'Yes'
