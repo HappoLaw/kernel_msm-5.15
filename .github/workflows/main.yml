@@ -142,134 +142,8 @@ jobs:
 
           echo "📦 Installing KSU..."
           curl -LSs "https://raw.githubusercontent.com/ReSukiSU/ReSukiSU/main/kernel/setup.sh" | bash -s main
-          
+
           echo "✔ KSU installed successfully"
-          
-          if [ "${{ inputs.susfsSupport }}" = "true" ]; then
-            # Clone SUSFS4KSU for kernel patches only (not KSU integration)
-            echo "📦 Cloning SUSFS4KSU for kernel patches..."
-            SUSFS_REPO="https://gitlab.com/simonpunk/susfs4ksu.git"
-            SUSFS_COMMIT="c1d1da42b74771944207ec45aaceff9c57e84985"
-            git init susfs4ksu
-            git -C susfs4ksu remote add origin "$SUSFS_REPO"
-            git -C susfs4ksu fetch --depth=1 origin "$SUSFS_COMMIT"
-            git -C susfs4ksu checkout --detach FETCH_HEAD
-
-            echo "☣️ Applying namespace.c Fake Patch (if applicable)"
-            if grep -q '^#include <trace/hooks/blk.h>$' fs/namespace.c; then
-              sed -i '/^#include <trace\/hooks\/blk.h>$/d' fs/namespace.c
-              NS_FAKE_PATCHED=1
-            else
-              echo "ℹ️ blk.h include not present in fs/namespace.c — skipping fake patch"
-              NS_FAKE_PATCHED=0
-            fi
-
-            echo "☣️ Applying task_mmu.c Fake Patch (if applicable)"
-            if grep -q '^#include <trace/hooks/mm.h>$' fs/proc/task_mmu.c; then
-              sed -i '/^#include <trace\/hooks\/mm.h>$/d' fs/proc/task_mmu.c
-              MM_FAKE_PATCHED=1
-            else
-              echo "ℹ️ mm.h include not present in fs/proc/task_mmu.c — skipping fake patch"
-              MM_FAKE_PATCHED=0
-            fi
-            
-            SUSFS_KERNEL_PATCH="susfs4ksu/kernel_patches/50_add_susfs_in_gki-android13-5.15.patch"
-            
-            echo "🔧 Applying SUSFS kernel patch..."
-            if patch -p1 < "$SUSFS_KERNEL_PATCH"; then
-              echo "✅ SUSFS patch successfully applied"
-            else
-              echo "⚠️ SUSFS patch failed — copying files manually"
-            fi
-
-            echo "🔧 Applying SUSFS -> KernelSU patch..."
-            KSU_PATCH="susfs4ksu/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch"
-            
-            echo "📄 Forcing SUSFS source injection..."
-            
-            # Always replace fs/susfs.c
-            mkdir -p fs
-            cp -f susfs4ksu/kernel_patches/fs/susfs.c fs/susfs.c
-            echo "✔ Copied fs/susfs.c"
-            
-            # Always replace include/linux/susfs.h
-            mkdir -p include/linux
-            cp -f susfs4ksu/kernel_patches/include/linux/susfs.h include/linux/susfs.h
-            echo "✔ Copied include/linux/susfs.h"
-            
-            # Also install missing susfs_def.h
-            if [ -f susfs4ksu/kernel_patches/include/linux/susfs_def.h ]; then
-              cp -f susfs4ksu/kernel_patches/include/linux/susfs_def.h include/linux/susfs_def.h
-              echo "✔ Copied include/linux/susfs_def.h"
-            else
-              echo "⚠️ susfs_def.h not found in repo"
-            fi
-            
-            echo "🔍 Verifying SUSFS files..."
-            for f in fs/susfs.c include/linux/susfs.h include/linux/susfs_def.h; do
-              if [ -f "$f" ]; then echo "✔ Found: $f"; else echo "❌ Missing: $f"; fi
-            done
-            
-            # Clean up SUSFS repo (we only needed kernel patches, not KSU integration)
-            rm -rf susfs4ksu
-            
-            # Create symbolic link for drivers/kernelsu (if needed by build system)
-            if [ ! -L "drivers/kernelsu" ]; then
-              ln -sf ../KernelSU drivers/kernelsu
-              echo "✔ Created drivers/kernelsu symlink"
-            fi
-
-            echo "✅ SUSFS build wiring verified"
-
-            CONFIG_FILE="arch/arm64/configs/${{ env.DEFCONFIG_NAME }}"
-            # Remove stale/duplicate KSU options before writing the selected configuration.
-            for option in CONFIG_KSU CONFIG_KSU_SUSFS CONFIG_KSU_SUSFS_SUS_PATH CONFIG_KSU_SUSFS_SUS_MOUNT CONFIG_KSU_SUSFS_SUS_KSTAT CONFIG_KSU_SUSFS_SPOOF_UNAME CONFIG_KSU_SUSFS_ENABLE_LOG CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG CONFIG_KSU_SUSFS_OPEN_REDIRECT CONFIG_KSU_SUSFS_SUS_MAP; do
-              sed -i "/^${option}=/d; /^# ${option} is not set$/d" "$CONFIG_FILE"
-            done
-            cat >> "$CONFIG_FILE" << 'EOF'
-            CONFIG_KSU_SUSFS=y
-            CONFIG_KSU_SUSFS_SUS_PATH=y
-            CONFIG_KSU_SUSFS_SUS_MOUNT=y
-            CONFIG_KSU_SUSFS_SUS_KSTAT=y
-            CONFIG_KSU_SUSFS_SPOOF_UNAME=y
-            CONFIG_KSU_SUSFS_ENABLE_LOG=y
-            CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y
-            CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y
-            CONFIG_KSU_SUSFS_OPEN_REDIRECT=y
-            CONFIG_KSU_SUSFS_SUS_MAP=y
-            EOF
-
-            echo "↩️ Reverting namespace.c Fake Patch (if applicable)"
-            if [ "$NS_FAKE_PATCHED" = "1" ] && ! grep -q 'trace/hooks/blk.h' fs/namespace.c; then
-              if grep -q '^#include "internal.h"$' fs/namespace.c; then
-                sed -i '/^#include "internal.h"$/a #include <trace/hooks/blk.h>' fs/namespace.c
-                echo "✔ Restored blk.h include"
-              else
-                echo "⚠️ Anchor #include \"internal.h\" not found — could not restore blk.h include, check fs/namespace.c manually"
-              fi
-            else
-              echo "ℹ️ Skipping blk.h restore (not fake-patched or already present)"
-            fi
-
-            echo "↩️ Reverting task_mmu.c Fake Patch (if applicable)"
-            if [ "$MM_FAKE_PATCHED" = "1" ] && ! grep -q 'trace/hooks/mm.h' fs/proc/task_mmu.c; then
-              if grep -q '^#include <linux/pkeys.h>$' fs/proc/task_mmu.c; then
-                sed -i '/^#include <linux\/pkeys.h>$/a #include <trace/hooks/mm.h>' fs/proc/task_mmu.c
-                echo "✔ Restored mm.h include"
-              else
-                echo "⚠️ Anchor #include <linux/pkeys.h> not found — could not restore mm.h include, check fs/proc/task_mmu.c manually"
-              fi
-            else
-              echo "ℹ️ Skipping mm.h restore (not fake-patched or already present)"
-            fi
-            
-            echo "✅ KSU configs added"
-
-
-            echo "🎉 SUSFS for GKI android13-5.15 enabled!"
-          else
-            echo "ℹ️ SUSFS support disabled by workflow input"
-          fi
 
           CONFIG_FILE="arch/arm64/configs/${{ env.DEFCONFIG_NAME }}"
           sed -i '/^CONFIG_KSU=/d; /^# CONFIG_KSU is not set$/d' "$CONFIG_FILE"
@@ -279,6 +153,134 @@ jobs:
             ln -sf ../KernelSU drivers/kernelsu
             echo "✔ Created drivers/kernelsu symlink"
           fi
+
+      - name: "🧩 Apply SUSFS patches"
+        if: matrix.variant == 'ksu' && inputs.susfsSupport
+        working-directory: ./${{ env.kernelDir }}/${{ env.kernelName }}
+        run: |
+          # Clone SUSFS4KSU for kernel patches only (not KSU integration)
+          echo "📦 Cloning SUSFS4KSU for kernel patches..."
+          SUSFS_REPO="https://gitlab.com/simonpunk/susfs4ksu.git"
+          SUSFS_COMMIT="c1d1da42b74771944207ec45aaceff9c57e84985"
+          git init susfs4ksu
+          git -C susfs4ksu remote add origin "$SUSFS_REPO"
+          git -C susfs4ksu fetch --depth=1 origin "$SUSFS_COMMIT"
+          git -C susfs4ksu checkout --detach FETCH_HEAD
+
+          echo "☣️ Applying namespace.c Fake Patch (if applicable)"
+          if grep -q '^#include <trace/hooks/blk.h>$' fs/namespace.c; then
+            sed -i '/^#include <trace\/hooks\/blk.h>$/d' fs/namespace.c
+            NS_FAKE_PATCHED=1
+          else
+            echo "ℹ️ blk.h include not present in fs/namespace.c — skipping fake patch"
+            NS_FAKE_PATCHED=0
+          fi
+
+          echo "☣️ Applying task_mmu.c Fake Patch (if applicable)"
+          if grep -q '^#include <trace/hooks/mm.h>$' fs/proc/task_mmu.c; then
+            sed -i '/^#include <trace\/hooks\/mm.h>$/d' fs/proc/task_mmu.c
+            MM_FAKE_PATCHED=1
+          else
+            echo "ℹ️ mm.h include not present in fs/proc/task_mmu.c — skipping fake patch"
+            MM_FAKE_PATCHED=0
+          fi
+          
+          SUSFS_KERNEL_PATCH="susfs4ksu/kernel_patches/50_add_susfs_in_gki-android13-5.15.patch"
+          
+          echo "🔧 Applying SUSFS kernel patch..."
+          if patch -p1 < "$SUSFS_KERNEL_PATCH"; then
+            echo "✅ SUSFS patch successfully applied"
+          else
+            echo "⚠️ SUSFS patch failed — copying files manually"
+          fi
+
+          echo "🔧 Applying SUSFS -> KernelSU patch..."
+          KSU_PATCH="susfs4ksu/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch"
+          
+          echo "📄 Forcing SUSFS source injection..."
+          
+          # Always replace fs/susfs.c
+          mkdir -p fs
+          cp -f susfs4ksu/kernel_patches/fs/susfs.c fs/susfs.c
+          echo "✔ Copied fs/susfs.c"
+          
+          # Always replace include/linux/susfs.h
+          mkdir -p include/linux
+          cp -f susfs4ksu/kernel_patches/include/linux/susfs.h include/linux/susfs.h
+          echo "✔ Copied include/linux/susfs.h"
+          
+          # Also install missing susfs_def.h
+          if [ -f susfs4ksu/kernel_patches/include/linux/susfs_def.h ]; then
+            cp -f susfs4ksu/kernel_patches/include/linux/susfs_def.h include/linux/susfs_def.h
+            echo "✔ Copied include/linux/susfs_def.h"
+          else
+            echo "⚠️ susfs_def.h not found in repo"
+          fi
+          
+          echo "🔍 Verifying SUSFS files..."
+          for f in fs/susfs.c include/linux/susfs.h include/linux/susfs_def.h; do
+            if [ -f "$f" ]; then echo "✔ Found: $f"; else echo "❌ Missing: $f"; fi
+          done
+          
+          # Clean up SUSFS repo (we only needed kernel patches, not KSU integration)
+          rm -rf susfs4ksu
+          
+          # Create symbolic link for drivers/kernelsu (if needed by build system)
+          if [ ! -L "drivers/kernelsu" ]; then
+            ln -sf ../KernelSU drivers/kernelsu
+            echo "✔ Created drivers/kernelsu symlink"
+          fi
+
+          echo "✅ SUSFS build wiring verified"
+
+          CONFIG_FILE="arch/arm64/configs/${{ env.DEFCONFIG_NAME }}"
+          # Remove stale/duplicate KSU options before writing the selected configuration.
+          for option in CONFIG_KSU CONFIG_KSU_SUSFS CONFIG_KSU_SUSFS_SUS_PATH CONFIG_KSU_SUSFS_SUS_MOUNT CONFIG_KSU_SUSFS_SUS_KSTAT CONFIG_KSU_SUSFS_SPOOF_UNAME CONFIG_KSU_SUSFS_ENABLE_LOG CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG CONFIG_KSU_SUSFS_OPEN_REDIRECT CONFIG_KSU_SUSFS_SUS_MAP; do
+            sed -i "/^${option}=/d; /^# ${option} is not set$/d" "$CONFIG_FILE"
+          done
+          cat >> "$CONFIG_FILE" << 'EOF'
+          CONFIG_KSU_SUSFS=y
+          CONFIG_KSU_SUSFS_SUS_PATH=y
+          CONFIG_KSU_SUSFS_SUS_MOUNT=y
+          CONFIG_KSU_SUSFS_SUS_KSTAT=y
+          CONFIG_KSU_SUSFS_SPOOF_UNAME=y
+          CONFIG_KSU_SUSFS_ENABLE_LOG=y
+          CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y
+          CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y
+          CONFIG_KSU_SUSFS_OPEN_REDIRECT=y
+          CONFIG_KSU_SUSFS_SUS_MAP=y
+          EOF
+
+          echo "↩️ Reverting namespace.c Fake Patch (if applicable)"
+          if [ "$NS_FAKE_PATCHED" = "1" ] && ! grep -q 'trace/hooks/blk.h' fs/namespace.c; then
+            if grep -q '^#include "internal.h"$' fs/namespace.c; then
+              sed -i '/^#include "internal.h"$/a #include <trace/hooks/blk.h>' fs/namespace.c
+              echo "✔ Restored blk.h include"
+            else
+              echo "⚠️ Anchor #include \"internal.h\" not found — could not restore blk.h include, check fs/namespace.c manually"
+            fi
+          else
+            echo "ℹ️ Skipping blk.h restore (not fake-patched or already present)"
+          fi
+
+          echo "↩️ Reverting task_mmu.c Fake Patch (if applicable)"
+          if [ "$MM_FAKE_PATCHED" = "1" ] && ! grep -q 'trace/hooks/mm.h' fs/proc/task_mmu.c; then
+            if grep -q '^#include <linux/pkeys.h>$' fs/proc/task_mmu.c; then
+              sed -i '/^#include <linux\/pkeys.h>$/a #include <trace/hooks/mm.h>' fs/proc/task_mmu.c
+              echo "✔ Restored mm.h include"
+            else
+              echo "⚠️ Anchor #include <linux/pkeys.h> not found — could not restore mm.h include, check fs/proc/task_mmu.c manually"
+            fi
+          else
+            echo "ℹ️ Skipping mm.h restore (not fake-patched or already present)"
+          fi
+          
+          echo "✅ KSU configs added"
+
+
+          echo "🎉 SUSFS for GKI android13-5.15 enabled!"
+
+          echo "🎉 SUSFS for GKI android13-5.15 enabled!"
 
       - name: "🔨 Build kernel"
         working-directory: ${{ env.WORK_DIR }}
