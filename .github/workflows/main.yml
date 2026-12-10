@@ -77,8 +77,9 @@ on:
         description: "Kernel timer frequency (Hz)"
         required: true
         type: choice
-        default: "1000"
+        default: "default"
         options:
+          - "default"
           - "100"
           - "250"
           - "300"
@@ -218,18 +219,21 @@ jobs:
 
           # Configure kernel timer frequency (Tick Rate).
           TICK_RATE="${{ inputs.tickRate }}"
-          sed -i '/^CONFIG_HZ=/d; /^CONFIG_HZ_[0-9]*=/d; /^# CONFIG_HZ_[0-9]* is not set$/d' "$CONFIG_FILE"
           case "$TICK_RATE" in
+            default)
+              echo "⏱️ Tick Rate: keep source default (no changes)"
+              ;;
             100|250|300|500|600|750|1000)
+              sed -i '/^CONFIG_HZ=/d; /^CONFIG_HZ_[0-9]*=/d; /^# CONFIG_HZ_[0-9]* is not set$/d' "$CONFIG_FILE"
               echo "CONFIG_HZ_${TICK_RATE}=y" >> "$CONFIG_FILE"
               echo "CONFIG_HZ=${TICK_RATE}" >> "$CONFIG_FILE"
+              echo "⏱️ Tick Rate set to ${TICK_RATE} Hz"
               ;;
             *)
-              echo "Unsupported Tick Rate: $TICK_RATE"
+              echo "::error::Unsupported Tick Rate: $TICK_RATE"
               exit 1
               ;;
           esac
-          echo "⏱️ Tick Rate set to ${TICK_RATE} Hz"
 
           # Kprofiles default mode is supported only by the kaze and zepharo branches.
           KPROFILES_MODE="${{ inputs.kProfilesMode || 'default' }}"
