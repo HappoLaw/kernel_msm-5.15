@@ -155,7 +155,7 @@ jobs:
           fi
 
       - name: "🧩 Apply SUSFS patches"
-        if: matrix.variant == 'ksu' && inputs.susfsSupport
+        if: inputs.susfsSupport
         working-directory: ./${{ env.kernelDir }}/${{ env.kernelName }}
         run: |
           # Clone SUSFS4KSU for kernel patches only (not KSU integration)
