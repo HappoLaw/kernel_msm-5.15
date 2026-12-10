@@ -88,6 +88,16 @@ on:
           - "-O2"
           - "-O3"
           - "-Os"
+      kProfilesMode:
+        description: "Set Kprofiles Mode (only for kaze & zepharo branches)"
+        required: false
+        type: choice
+        default: "default"
+        options:
+          - "default"
+          - "1"
+          - "2"
+          - "3"
       extraGovernor:
         description: "Add Extra Governor Options"
         required: true
@@ -113,6 +123,8 @@ jobs:
       DEFCONFIG_NAME: ${{ github.event.inputs.kernelDevice }}_defconfig
       WORK_DIR: ${{ github.workspace }}
       EXTRA_GOVERNOR: "${{ inputs.extraGovernor || 'reflex + vorpal' }}"
+      KPROFILES_MODE: "${{ inputs.kProfilesMode || 'default' }}"
+      KERNEL_BRANCH: "${{ github.event.inputs.kernelBranch }}"
 
     steps:
       - name: "✨ Setup workspace"
@@ -203,6 +215,34 @@ jobs:
               ;;
           esac
           echo "⏱️ Tick Rate set to ${TICK_RATE} Hz"
+
+          # Kprofiles default mode is supported only by the kaze and zepharo branches.
+          KPROFILES_MODE="${{ inputs.kProfilesMode || 'default' }}"
+          case "${{ github.event.inputs.kernelBranch }}" in
+            kaze|zepharo)
+              case "$KPROFILES_MODE" in
+                default)
+                  echo "Kprofiles mode: keep source default"
+                  ;;
+                1|2|3)
+                  sed -i '/^CONFIG_KP_DEFAULT_MODE=/d' "$CONFIG_FILE"
+                  echo "CONFIG_KP_DEFAULT_MODE=$KPROFILES_MODE" >> "$CONFIG_FILE"
+                  echo "Kprofiles mode set to $KPROFILES_MODE"
+                  ;;
+                *)
+                  echo "::error::Unsupported Kprofiles mode: $KPROFILES_MODE"
+                  exit 1
+                  ;;
+              esac
+              ;;
+            *)
+              if [ "$KPROFILES_MODE" != "default" ]; then
+                echo "::warning::Kprofiles mode is available only for kaze/zepharo branches; selection ignored for branch '${{ github.event.inputs.kernelBranch }}'."
+              else
+                echo "Kprofiles mode: not applicable to this branch"
+              fi
+              ;;
+          esac
 
       - name: "🎮 Inject Reflex + Vorpal Governors"
         if: ${{ env.EXTRA_GOVERNOR == 'reflex + vorpal' }}
