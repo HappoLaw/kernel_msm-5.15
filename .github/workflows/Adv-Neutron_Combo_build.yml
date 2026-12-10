@@ -1177,7 +1177,7 @@ jobs:
          • Build Type: \`${{ github.event.inputs.buildKSU }}\`${KSU_TEXT}
          • SUSFS: \`${{ github.event.inputs.susfsSupport }} (GKI A13.5-15)\`
          • BBG: \`Enabled\`
-         • Droidspaces: `Configured (build-time; runtime check required)`
+         • Droidspaces: `Enabled`
          • Local Version: \`${{ github.event.inputs.localVersion }}\`
          • Build Tools: \`${{ github.event.inputs.buildToolchains }}\`
          • Manager: \`${{ github.event.inputs.ksuVariant }}\`
@@ -1207,7 +1207,7 @@ jobs:
          • Build Type: \`${{ github.event.inputs.buildKSU }}\`${KSU_TEXT}
          • SUSFS: \`${{ github.event.inputs.susfsSupport }} (GKI A13.5-15)\`
          • BBG: \`Enabled\`
-         • Droidspaces: `Configured (build-time; runtime check required)`
+         • Droidspaces: `Not confirmed (build failed)`
          • Local Version: \`${{ github.event.inputs.localVersion }}\`
          • Build Tools: \`${{ github.event.inputs.buildToolchains }}\`
          • Manager: \`${{ github.event.inputs.ksuVariant }}\`
