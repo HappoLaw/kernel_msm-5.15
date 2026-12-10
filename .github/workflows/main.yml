@@ -41,9 +41,8 @@ on:
         description: "Select Root Manager"
         required: true
         type: choice
-        default: "ReSukiSU"
+        default: "BakaSU"
         options:
-          - "ReSukiSU"
           - "SukiSU-Ultra"
           - "KernelSU"
           - "BakaSU"
@@ -393,9 +392,6 @@ jobs:
 
           echo "📦 Installing Root Manager: $ROOT_MANAGER"
           case "$ROOT_MANAGER" in
-            "ReSukiSU")
-              curl -fLSs "https://raw.githubusercontent.com/ReSukiSU/ReSukiSU/main/kernel/setup.sh" | bash -s main
-              ;;
             "SukiSU-Ultra")
               curl -fLSs "https://raw.githubusercontent.com/SukiSU-Ultra/SukiSU-Ultra/main/kernel/setup.sh" | bash -s main
               ;;
