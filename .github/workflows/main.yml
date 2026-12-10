@@ -118,7 +118,7 @@ on:
         description: "Add Extra Governor Options"
         required: true
         type: choice
-        default: "reflex + vorpal"
+        default: "none"
         options:
           - "reflex + vorpal"
           - "none"
