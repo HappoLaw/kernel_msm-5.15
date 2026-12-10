@@ -79,6 +79,15 @@ on:
         options:
           - "thin"
           - "full"
+      compilerOptimization:
+        description: "Compiler optimization level"
+        required: true
+        type: choice
+        default: "-O2"
+        options:
+          - "-O2"
+          - "-O3"
+          - "-Os"
 
 jobs:
   Build-Kernel:
@@ -358,7 +367,7 @@ jobs:
       - name: "🔨 Build kernel"
         working-directory: ${{ env.WORK_DIR }}
         run: |
-          LTO=${{ inputs.ltoMode }} BUILD_CONFIG=${{ env.kernelDir }}/${{ env.kernelName }}/build.config.gki.aarch64 \
+          KCFLAGS="${{ inputs.compilerOptimization }}" LTO=${{ inputs.ltoMode }} BUILD_CONFIG=${{ env.kernelDir }}/${{ env.kernelName }}/build.config.gki.aarch64 \
           build/build.sh -j$(nproc --all)
 
       - name: "📦 Prepare artifact"
