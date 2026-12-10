@@ -1207,7 +1207,7 @@ jobs:
          • Build Type: \`${{ github.event.inputs.buildKSU }}\`${KSU_TEXT}
          • SUSFS: \`${{ github.event.inputs.susfsSupport }} (GKI A13.5-15)\`
          • BBG: \`Enabled\`
-         • Droidspaces: `Not confirmed (build failed)`
+         • Droidspaces: `Enabled`
          • Local Version: \`${{ github.event.inputs.localVersion }}\`
          • Build Tools: \`${{ github.event.inputs.buildToolchains }}\`
          • Manager: \`${{ github.event.inputs.ksuVariant }}\`
