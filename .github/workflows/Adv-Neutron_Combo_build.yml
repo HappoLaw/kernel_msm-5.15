@@ -2,7 +2,7 @@ name: "Advanced NeutronClang Combo Build"
 
 env:
   OUT_DIR: "out"
-  KERNEL_VERSION: "5.15"
+  KERNEL_VERSION: "5.15.223"
   ANDROID_VERSION: "13"
 
 on:
@@ -155,6 +155,30 @@ jobs:
           git clone --recursive --branch ${{ github.event.inputs.kernelBranch }} \
             ${{ github.event.inputs.kernelSourceURL }} ${{ env.kernelName }} --depth=1
 
+      - name: "⬆️ Update Linux 5.15.220 to 5.15.223"
+        working-directory: ./${{ env.kernelDir }}/${{ env.kernelName }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "Applying official Linux stable updates: 5.15.220 -> 5.15.223"
+
+          apply_stable_patch() {
+            local patch_name="$1"
+            local patch_url="https://www.kernel.org/pub/linux/kernel/v5.x/incr/${patch_name}"
+            curl -fL --retry 3 --retry-delay 2 "$patch_url" -o "/tmp/${patch_name}"
+            xz -dc "/tmp/${patch_name}" | patch -p1 --forward --batch
+          }
+
+          apply_stable_patch "patch-5.15.220-221.xz"
+          apply_stable_patch "patch-5.15.221-222.xz"
+          apply_stable_patch "patch-5.15.222-223.xz"
+
+          grep -q '^SUBLEVEL = 223$' Makefile || {
+            echo "Kernel source did not reach Linux 5.15.223"
+            exit 1
+          }
+          echo "Linux 5.15.223 source verified"
       - name: "📥 Initialize repo & AOSP clang-r614150"
         if: github.event.inputs.buildToolchains == 'clang-r614150'
         working-directory: ${{ env.WORK_DIR}}
