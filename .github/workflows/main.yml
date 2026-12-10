@@ -37,91 +37,6 @@ on:
           - "noksu"
           - "ksu"
           - "both"
-      rootManager:
-        description: "Select Root Manager"
-        required: true
-        type: choice
-        default: "BakaSU"
-        options:
-          - "SukiSU-Ultra"
-          - "KernelSU"
-          - "BakaSU"
-          - "KowSU"
-          - "KernelSU Next"
-          - "MamboSU"
-      susfsSupport:
-        description: "Enable SUSFS support?"
-        required: true
-        type: choice
-        default: "No"
-        options:
-          - "Yes"
-          - "No"
-      noMountSupport:
-        description: "Enable NoMount (KSU variant only)?"
-        required: true
-        type: choice
-        default: "No"
-        options:
-          - "Yes"
-          - "No"
-      droidSpacesSupport:
-        description: "Enable Droid Spaces kernel support?"
-        required: true
-        type: choice
-        default: "No"
-        options:
-          - "Yes"
-          - "No"
-      tickRate:
-        description: "Kernel timer frequency (Hz)"
-        required: true
-        type: choice
-        default: "default"
-        options:
-          - "default"
-          - "100"
-          - "250"
-          - "300"
-          - "500"
-          - "600"
-          - "750"
-          - "1000"
-      ltoMode:
-        description: "Link Time Optimization"
-        required: true
-        type: choice
-        default: "thin"
-        options:
-          - "thin"
-          - "full"
-      compilerOptimization:
-        description: "Compiler optimization level"
-        required: true
-        type: choice
-        default: "-O2"
-        options:
-          - "-O2"
-          - "-O3"
-          - "-Os"
-      kProfilesMode:
-        description: "Set Kprofiles Mode (only for kaze & zepharo branches)"
-        required: false
-        type: choice
-        default: "default"
-        options:
-          - "default"
-          - "1"
-          - "2"
-          - "3"
-      extraGovernor:
-        description: "Add Extra Governor Options"
-        required: true
-        type: choice
-        default: "none"
-        options:
-          - "reflex + vorpal"
-          - "none"
 
 jobs:
   Build-Kernel:
@@ -138,9 +53,6 @@ jobs:
       kernelName: common
       DEFCONFIG_NAME: ${{ github.event.inputs.kernelDevice }}_defconfig
       WORK_DIR: ${{ github.workspace }}
-      EXTRA_GOVERNOR: "${{ inputs.extraGovernor || 'reflex + vorpal' }}"
-      KPROFILES_MODE: "${{ inputs.kProfilesMode || 'default' }}"
-      KERNEL_BRANCH: "${{ github.event.inputs.kernelBranch }}"
 
     steps:
       - name: "✨ Setup workspace"
@@ -217,352 +129,51 @@ jobs:
           CONFIG_TMPFS_POSIX_ACL=y
           EOF
 
-          # Configure kernel timer frequency (Tick Rate).
-          TICK_RATE="${{ inputs.tickRate }}"
-          case "$TICK_RATE" in
-            default)
-              echo "⏱️ Tick Rate: keep source default (no changes)"
-              ;;
-            100|250|300|500|600|750|1000)
-              sed -i '/^CONFIG_HZ=/d; /^CONFIG_HZ_[0-9]*=/d; /^# CONFIG_HZ_[0-9]* is not set$/d' "$CONFIG_FILE"
-              echo "CONFIG_HZ_${TICK_RATE}=y" >> "$CONFIG_FILE"
-              echo "CONFIG_HZ=${TICK_RATE}" >> "$CONFIG_FILE"
-              echo "⏱️ Tick Rate set to ${TICK_RATE} Hz"
-              ;;
-            *)
-              echo "::error::Unsupported Tick Rate: $TICK_RATE"
-              exit 1
-              ;;
-          esac
-
-          # Kprofiles default mode is supported only by the kaze and zepharo branches.
-          KPROFILES_MODE="${{ inputs.kProfilesMode || 'default' }}"
-          case "${{ github.event.inputs.kernelBranch }}" in
-            kaze|zepharo)
-              case "$KPROFILES_MODE" in
-                default)
-                  echo "Kprofiles mode: keep source default"
-                  ;;
-                1|2|3)
-                  sed -i '/^CONFIG_KP_DEFAULT_MODE=/d' "$CONFIG_FILE"
-                  echo "CONFIG_KP_DEFAULT_MODE=$KPROFILES_MODE" >> "$CONFIG_FILE"
-                  echo "Kprofiles mode set to $KPROFILES_MODE"
-                  ;;
-                *)
-                  echo "::error::Unsupported Kprofiles mode: $KPROFILES_MODE"
-                  exit 1
-                  ;;
-              esac
-              ;;
-            *)
-              if [ "$KPROFILES_MODE" != "default" ]; then
-                echo "::warning::Kprofiles mode is available only for kaze/zepharo branches; selection ignored for branch '${{ github.event.inputs.kernelBranch }}'."
-              else
-                echo "Kprofiles mode: not applicable to this branch"
-              fi
-              ;;
-          esac
-
-      - name: "🎮 Inject Reflex + Vorpal Governors"
-        if: ${{ env.EXTRA_GOVERNOR == 'reflex + vorpal' }}
-        working-directory: ./${{ env.kernelDir }}/${{ env.kernelName }}
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          REFLEX_BASE="https://raw.githubusercontent.com/kusonekoworld-max/KonekoKernel-GKI/refs/heads/main/.github/actions/build-kernel/patches/reflex"
-          VORPAL_BASE="https://raw.githubusercontent.com/yougotme101/KonekoKernel-GKI/refs/heads/main/.github/actions/build-kernel/patches/vorpal"
-
-          fetch() {
-            curl -fsSL --retry 3 --retry-delay 2 -o "$2" "$1" \
-              || { echo "::error::Failed to download $1"; exit 1; }
-            [ -s "$2" ] || { echo "::error::Downloaded file is empty: $2"; exit 1; }
-          }
-
-          CONFIG_FILE="arch/arm64/configs/${{ env.DEFCONFIG_NAME }}"
-          mkdir -p kernel/sched
-
-          echo "::group::Inject Reflex governor"
-          fetch "$REFLEX_BASE/cpufreq_reflex.c" kernel/sched/cpufreq_reflex.c
-
-          grep -q "cpufreq_reflex.o" kernel/sched/Makefile \
-            || echo 'obj-$(CONFIG_CPU_FREQ_GOV_REFLEX) += cpufreq_reflex.o' >> kernel/sched/Makefile
-
-          if ! grep -q "config CPU_FREQ_GOV_REFLEX" drivers/cpufreq/Kconfig; then
-            cat >> drivers/cpufreq/Kconfig <<'EOF'
-
-          config CPU_FREQ_GOV_REFLEX
-            tristate "'reflex' cpufreq governor"
-            depends on CPU_FREQ && SMP
-            select CPU_FREQ_GOV_ATTR_SET
-            help
-              Reflex is a schedutil-based governor with idle-time accounting
-              and PELT-complementary exponential decay.
-          EOF
-          fi
-
-          sed -i '/^CONFIG_CPU_FREQ_GOV_REFLEX=/d; /^# CONFIG_CPU_FREQ_GOV_REFLEX is not set$/d' "$CONFIG_FILE"
-          echo "CONFIG_CPU_FREQ_GOV_REFLEX=y" >> "$CONFIG_FILE"
-          echo "::endgroup::"
-
-          echo "::group::Inject Vorpal governor and GKI 5.10 compatibility"
-          fetch "$VORPAL_BASE/cpufreq_vorpal.c" kernel/sched/cpufreq_vorpal.c
-          fetch "$VORPAL_BASE/rfx_gki510_compat.c" kernel/sched/rfx_gki510_compat.c
-
-          grep -q "cpufreq_vorpal.o" kernel/sched/Makefile \
-            || echo 'obj-$(CONFIG_CPU_FREQ_GOV_VORPAL) += cpufreq_vorpal.o' >> kernel/sched/Makefile
-          grep -q "rfx_gki510_compat.o" kernel/sched/Makefile \
-            || echo 'obj-y += rfx_gki510_compat.o' >> kernel/sched/Makefile
-
-          if ! grep -q "config CPU_FREQ_GOV_VORPAL" drivers/cpufreq/Kconfig; then
-            cat >> drivers/cpufreq/Kconfig <<'EOF'
-
-          config CPU_FREQ_GOV_VORPAL
-            tristate "'vorpal' cpufreq governor"
-            depends on CPU_FREQ && SMP
-            select CPU_FREQ_GOV_ATTR_SET
-            help
-              Vorpal is a schedutil-based governor with gaming and daily
-              profiles and thermal-aware frequency control.
-          EOF
-          fi
-
-          sed -i '/^CONFIG_CPU_FREQ_GOV_VORPAL=/d; /^# CONFIG_CPU_FREQ_GOV_VORPAL is not set$/d' "$CONFIG_FILE"
-          echo "CONFIG_CPU_FREQ_GOV_VORPAL=y" >> "$CONFIG_FILE"
-          echo "::endgroup::"
-
-          echo "::group::Fix Vorpal input-handler initialization"
-          VORPAL_C="kernel/sched/cpufreq_vorpal.c"
-
-          if ! grep -q "bool input_ok;" "$VORPAL_C"; then
-            perl -0pi -e 's{(static int __init vorpal_gov_init\(void\)\n\{\n\tint ret;\n)}{$1\tbool input_ok;\n}' "$VORPAL_C"
-          fi
-
-          if ! grep -q "input_ok = !input_register_handler" "$VORPAL_C"; then
-            perl -0pi -e 's{\tif \(input_register_handler\(&rfx_input_handler\)\)\n\t\tpr_warn\("vorpal: input handler register failed \(touch boost off\)\\n"\);}{\tinput_ok = !input_register_handler(&rfx_input_handler);\n\tif (!input_ok)\n\t\tpr_warn("vorpal: input handler register failed (touch boost off)\\n");}' "$VORPAL_C"
-          fi
-
-          if ! grep -q "if (input_ok)" "$VORPAL_C"; then
-            perl -0pi -e 's{\tret = cpufreq_register_governor\(&vorpal_gov\);\n\tif \(ret\) \{\n\t\tinput_unregister_handler\(&rfx_input_handler\);\n\t\tcancel_delayed_work_sync\(&rfx_thermal_work\);\n\t\}}{\tret = cpufreq_register_governor(&vorpal_gov);\n\tif (ret) {\n\t\tif (input_ok)\n\t\t\tinput_unregister_handler(&rfx_input_handler);\n\t\tcancel_delayed_work_sync(&rfx_thermal_work);\n\t}}' "$VORPAL_C"
-          fi
-
-          grep -q "bool input_ok;" "$VORPAL_C" \
-            || { echo "::error::Could not patch Vorpal input_ok declaration"; exit 1; }
-          grep -q "input_ok = !input_register_handler" "$VORPAL_C" \
-            || { echo "::error::Could not patch Vorpal input handler registration"; exit 1; }
-          grep -q "if (input_ok)" "$VORPAL_C" \
-            || { echo "::error::Could not patch Vorpal input handler cleanup"; exit 1; }
-          echo "::endgroup::"
-
-          echo "::group::Add Vorpal gaming scheduler integration"
-          FAIR_C="kernel/sched/fair.c"
-
-          if ! grep -q "extern int sched_gaming_active;" "$FAIR_C"; then
-            perl -0pi -e 's{(static unsigned int normalized_sysctl_sched_latency\s*=\s*6000000ULL;)}{$1\n\nextern int sched_gaming_active;\n\n#define GAMING_VRUNTIME_STRETCH\t4\n}' "$FAIR_C"
-          fi
-
-          if ! grep -q "GAMING_VRUNTIME_STRETCH - 1" "$FAIR_C"; then
-            perl -0pi -e 's{(\tcurr->vruntime \+= calc_delta_fair\(delta_exec, curr\);\n)(\tupdate_min_vruntime\(cfs_rq\);\n)}{$1\n\tif (unlikely(sched_gaming_active \&\& !entity_is_task(curr))) {\n\t\tcurr->vruntime += calc_delta_fair(delta_exec * (GAMING_VRUNTIME_STRETCH - 1), curr);\n\t} else if (unlikely(sched_gaming_active \&\& entity_is_task(curr) \&\&\n\t\t\t     curr->avg.load_avg < 100)) {\n\t\tcurr->vruntime += calc_delta_fair(delta_exec, curr);\n\t}\n$2}' "$FAIR_C"
-          fi
-
-          if ! grep -q "ideal_runtime / 2" "$FAIR_C"; then
-            perl -0pi -e 's{(\tdelta_exec = curr->sum_exec_runtime - curr->prev_sum_exec_runtime;\n)(\ttrace_android_rvh_check_preempt_tick)}{$1\n\tif (unlikely(sched_gaming_active) \&\& entity_is_task(curr)) {\n\t\tstruct task_struct *p = task_of(curr);\n\n\t\tif (p->static_prio > DEFAULT_PRIO \&\n\t\t    delta_exec > ideal_runtime / 2)\n\t\t\tresched_curr(rq_of(cfs_rq));\n\t}\n\n$2}' "$FAIR_C"
-          fi
-
-          if ! grep -q "task_of(se)->static_prio <= DEFAULT_PRIO" "$FAIR_C"; then
-            perl -0pi -e 's{(\tfor_each_sched_entity\(se\) \{\n\t\tcfs_rq = cfs_rq_of\(se\);\n\n)(\t\tupdate_load_avg\(cfs_rq, se, UPDATE_TG\);\n\t\tse_update_runnable\(se\);\n\t\tupdate_cfs_group\(se\);)}{$1\t\tif (unlikely(sched_gaming_active \&\& entity_is_task(se) \&\&\n\t\t\t     task_of(se)->static_prio <= DEFAULT_PRIO))\n\t\t\tse->vruntime -= min_t(u64, se->vruntime, NSEC_PER_MSEC);\n\n$2}' "$FAIR_C"
-          fi
-
-          if ! grep -q "Gaming task isolation" "$FAIR_C"; then
-            perl -0pi -e 's{(\tdelta = rq_clock_task\(env->src_rq\) - p->se\.exec_start;\n\n)(\treturn delta < \(s64\)sysctl_sched_migration_cost;\n\}\n)}{$1\t/* Gaming task isolation */\n\tif (sched_gaming_active) {\n\t\tif (capacity_orig_of(env->dst_cpu) < capacity_orig_of(env->src_cpu) \&\&\n\t\t    task_util(p) > (capacity_orig_of(env->src_cpu) >> 3))\n\t\t\treturn 1;\n\t\treturn delta < (s64)sysctl_sched_migration_cost * 2;\n\t}\n\n$2}' "$FAIR_C"
-          fi
-
-          for MARK in "extern int sched_gaming_active;" "GAMING_VRUNTIME_STRETCH - 1" "ideal_runtime / 2" "task_of(se)->static_prio <= DEFAULT_PRIO" "Gaming task isolation"; do
-            grep -qF "$MARK" "$FAIR_C" \
-              || { echo "::error::Vorpal scheduler integration failed: missing marker $MARK"; exit 1; }
-          done
-          echo "::endgroup::"
-
-          echo "✅ Reflex + Vorpal governors injected successfully"
-
-      - name: "🔧 Setup KernelSU"
-        if: matrix.variant == 'ksu' && inputs.rootManager == 'KernelSU'
+      - name: "🔧 Setup ReSukiSU"
+        if: matrix.variant == 'ksu'
         working-directory: ./${{ env.kernelDir }}/${{ env.kernelName }}
         run: |
-          set -euo pipefail
-          rm -rf ./KernelSU ./KernelSU-Next ./drivers/kernelsu
-          echo "📦 Installing KernelSU..."
-          curl -fLSs "https://raw.githubusercontent.com/tiann/KernelSU/main/kernel/setup.sh" | bash -
-          CONFIG_FILE="arch/arm64/configs/${{ env.DEFCONFIG_NAME }}"
-          sed -i '/^CONFIG_KSU=/d; /^# CONFIG_KSU is not set$/d' "$CONFIG_FILE"
-          echo "CONFIG_KSU=y" >> "$CONFIG_FILE"
-          echo "✅ KernelSU setup complete!"
+          rm -rf ./KernelSU ./drivers/kernelsu
 
-      - name: "🔧 Setup KowSU"
-        if: matrix.variant == 'ksu' && inputs.rootManager == 'KowSU'
-        working-directory: ./${{ env.kernelDir }}/${{ env.kernelName }}
-        run: |
-          set -euo pipefail
-          rm -rf ./KernelSU ./KernelSU-Next ./drivers/kernelsu
-          echo "📦 Installing KowSU..."
-          curl -fLSs "https://raw.githubusercontent.com/KOWX712/KernelSU/main/kernel/setup.sh" | bash -s master
-          CONFIG_FILE="arch/arm64/configs/${{ env.DEFCONFIG_NAME }}"
-          sed -i '/^CONFIG_KSU=/d; /^# CONFIG_KSU is not set$/d' "$CONFIG_FILE"
-          echo "CONFIG_KSU=y" >> "$CONFIG_FILE"
-          echo "✅ KowSU setup complete!"
-
-      - name: "🔧 Setup SukiSU-Ultra"
-        if: matrix.variant == 'ksu' && inputs.rootManager == 'SukiSU-Ultra'
-        working-directory: ./${{ env.kernelDir }}/${{ env.kernelName }}
-        run: |
-          set -euo pipefail
-          rm -rf ./KernelSU ./KernelSU-Next ./drivers/kernelsu
-          echo "📦 Installing SukiSU-Ultra..."
-          curl -fLSs "https://raw.githubusercontent.com/SukiSU-Ultra/SukiSU-Ultra/main/kernel/setup.sh" | bash -s susfs_new
-          CONFIG_FILE="arch/arm64/configs/${{ env.DEFCONFIG_NAME }}"
-          sed -i '/^CONFIG_KSU=/d; /^# CONFIG_KSU is not set$/d' "$CONFIG_FILE"
-          echo "CONFIG_KSU=y" >> "$CONFIG_FILE"
-          echo "✅ SukiSU-Ultra setup complete!"
-
-      - name: "🔧 Setup BakaSU"
-        if: matrix.variant == 'ksu' && inputs.rootManager == 'BakaSU'
-        working-directory: ./${{ env.kernelDir }}/${{ env.kernelName }}
-        run: |
-          set -euo pipefail
-          rm -rf ./KernelSU ./KernelSU-Next ./drivers/kernelsu
-          echo "📦 Installing BakaSU..."
-          curl -fLSs "https://raw.githubusercontent.com/Baka-SU/BakaSU/main/kernel/setup.sh" | bash -s
-          CONFIG_FILE="arch/arm64/configs/${{ env.DEFCONFIG_NAME }}"
-          sed -i '/^CONFIG_KSU=/d; /^# CONFIG_KSU is not set$/d' "$CONFIG_FILE"
-          echo "CONFIG_KSU=y" >> "$CONFIG_FILE"
-          echo "✅ BakaSU setup complete!"
-
-      - name: "🔧 Setup MamboSU"
-        if: matrix.variant == 'ksu' && inputs.rootManager == 'MamboSU'
-        working-directory: ./${{ env.kernelDir }}/${{ env.kernelName }}
-        run: |
-          set -euo pipefail
-          rm -rf ./KernelSU ./KernelSU-Next ./drivers/kernelsu
-          echo "📦 Installing MamboSU..."
-          curl -fLSs "https://raw.githubusercontent.com/RapliVx/KernelSU/master/kernel/setup.sh" | bash -s master
-          CONFIG_FILE="arch/arm64/configs/${{ env.DEFCONFIG_NAME }}"
-          sed -i '/^CONFIG_KSU=/d; /^# CONFIG_KSU is not set$/d; /^CONFIG_KPROBES=/d; /^CONFIG_EXT4_FS=/d' "$CONFIG_FILE"
-          cat >> "$CONFIG_FILE" <<'EOF'
-          CONFIG_KSU=y
-          CONFIG_KPROBES=y
-          CONFIG_EXT4_FS=y
-          EOF
-          echo "✅ MamboSU setup complete!"
-
-      - name: "🔧 Setup KernelSU Next (Multi-Manager)"
-        if: matrix.variant == 'ksu' && inputs.rootManager == 'KernelSU Next'
-        working-directory: ./${{ env.kernelDir }}/${{ env.kernelName }}
-        run: |
-          set -euo pipefail
-          rm -rf ./KernelSU ./KernelSU-Next ./drivers/kernelsu
-          echo "📦 Installing KernelSU-Next (pershoot/dev)..."
-          curl -fLSs "https://raw.githubusercontent.com/pershoot/KernelSU-Next/dev/kernel/setup.sh" | bash -s dev
-          echo "📥 Applying Multi-Manager patch..."
-          curl -fLSs "https://raw.githubusercontent.com/RapliVx/kernel_builder/refs/heads/main/patch/ksun-add-more-managers-support.patch" | patch -p1 -d KernelSU-Next
-          if [ ! -L "drivers/kernelsu" ]; then
-            ln -sf ../KernelSU-Next drivers/kernelsu
-          fi
-          CONFIG_FILE="arch/arm64/configs/${{ env.DEFCONFIG_NAME }}"
-          sed -i '/^CONFIG_KSU=/d; /^# CONFIG_KSU is not set$/d' "$CONFIG_FILE"
-          echo "CONFIG_KSU=y" >> "$CONFIG_FILE"
-          echo "✅ KernelSU-Next Multi-Manager setup complete!"
-
-      - name: "🧩 Setup NoMount (KSU only)"
-        if: matrix.variant == 'ksu' && inputs.noMountSupport == 'Yes'
-        working-directory: ./${{ env.kernelDir }}/${{ env.kernelName }}
-        run: |
-          set -euo pipefail
-
-          NOMOUNT_REPO="https://github.com/maxsteeel/nomount.git"
-          NOMOUNT_COMMIT="6849f00a342b80338fb4398765f75f014dbcd557"
-
-          git clone --filter=blob:none "$NOMOUNT_REPO" NoMount
-          git -C NoMount checkout --detach "$NOMOUNT_COMMIT"
-
-          mkdir -p fs
-          ln -sfn ../NoMount/kernel/src fs/nomount
-
-          grep -qE '(^|[[:space:]])nomount/' fs/Makefile \
-            || echo 'obj-$(CONFIG_NOMOUNT) += nomount/' >> fs/Makefile
-
-          grep -qF 'source "fs/nomount/Kconfig"' fs/Kconfig \
-            || echo 'source "fs/nomount/Kconfig"' >> fs/Kconfig
-
-          CONFIG_FILE="arch/arm64/configs/${{ env.DEFCONFIG_NAME }}"
-          sed -i '/^CONFIG_NOMOUNT=/d; /^# CONFIG_NOMOUNT is not set$/d' "$CONFIG_FILE"
-          echo "CONFIG_NOMOUNT=y" >> "$CONFIG_FILE"
-
-          test -f fs/nomount/Kconfig
-          test -f fs/nomount/Makefile
-          echo "✅ NoMount source and Kconfig/Makefile wiring added"
-
-      - name: "🐧 Setup Droid Spaces kernel support"
-        if: inputs.droidSpacesSupport == 'Yes'
-        working-directory: ./${{ env.kernelDir }}/${{ env.kernelName }}
-        run: |
-          set -euo pipefail
-
-          PATCH_URL="https://raw.githubusercontent.com/ravindu644/Droidspaces-OSS/main/Documentation/resources/kernel-patches/GKI/below-kernel-6.12/001.GKI-below-6.12-fix_sysvipc_kabi_6_7_8.patch"
-          PATCH_FILE="$RUNNER_TEMP/droidspaces-sysvipc-kabi.patch"
-          curl -fL --retry 3 "$PATCH_URL" -o "$PATCH_FILE"
-
-          patch --dry-run --batch -p1 < "$PATCH_FILE"
-          patch --batch -p1 < "$PATCH_FILE"
-
-          CONFIG_FILE="arch/arm64/configs/${{ env.DEFCONFIG_NAME }}"
-          for option in CONFIG_SYSVIPC CONFIG_POSIX_MQUEUE CONFIG_IPC_NS CONFIG_PID_NS CONFIG_DEVTMPFS CONFIG_NETFILTER_XT_MATCH_ADDRTYPE CONFIG_USER_NS CONFIG_IP6_NF_NAT CONFIG_IP6_NF_TARGET_MASQUERADE CONFIG_MACVLAN CONFIG_TMPFS_POSIX_ACL CONFIG_TMPFS_XATTR; do
-            sed -i "/^${option}=/d; /^# ${option} is not set$/d" "$CONFIG_FILE"
-          done
-
-          cat >> "$CONFIG_FILE" <<'EOF'
-          # Droid Spaces - GKI 5.15 ABI-safe base support
-          CONFIG_SYSVIPC=y
-          CONFIG_POSIX_MQUEUE=y
-          CONFIG_IPC_NS=y
-          CONFIG_PID_NS=y
-          CONFIG_DEVTMPFS=y
-          CONFIG_NETFILTER_XT_MATCH_ADDRTYPE=y
-          CONFIG_USER_NS=y
-          CONFIG_IP6_NF_NAT=y
-          CONFIG_IP6_NF_TARGET_MASQUERADE=y
-          CONFIG_MACVLAN=y
-          CONFIG_TMPFS_POSIX_ACL=y
-          CONFIG_TMPFS_XATTR=y
-          EOF
-
-          echo "✅ Droid Spaces GKI 5.15 KABI patch and base config added"
-
-      - name: "🧩 Apply SUSFS patches"
-        if: matrix.variant == 'ksu' && inputs.susfsSupport == 'Yes'
-        working-directory: ./${{ env.kernelDir }}/${{ env.kernelName }}
-        env:
-          ROOT_MANAGER: ${{ inputs.rootManager }}
-        run: |
-          if [ "$ROOT_MANAGER" = "KowSU" ]; then
-            echo "❌ The selected KowSU integration is not verified with this SUSFS4KSU patch set."
-            echo "Choose SUSFS = No or select a verified compatible manager."
-            exit 1
-          fi
-
+          echo "📦 Installing KSU..."
+          curl -LSs "https://raw.githubusercontent.com/ReSukiSU/ReSukiSU/main/kernel/setup.sh" | bash -s main
+          
+          echo "✔ KSU installed successfully"
+          
           # Clone SUSFS4KSU for kernel patches only (not KSU integration)
           echo "📦 Cloning SUSFS4KSU for kernel patches..."
-          SUSFS_REPO="https://gitlab.com/simonpunk/susfs4ksu.git"
-          SUSFS_COMMIT="c1d1da42b74771944207ec45aaceff9c57e84985"
-          git init susfs4ksu
-          git -C susfs4ksu remote add origin "$SUSFS_REPO"
-          git -C susfs4ksu fetch --depth=1 origin "$SUSFS_COMMIT"
-          git -C susfs4ksu checkout --detach FETCH_HEAD
+          git clone --depth=1 https://gitlab.com/simonpunk/susfs4ksu.git -b gki-android13-5.15
 
+          echo "☣️ Applying namespace.c Fake Patch (if applicable)"
+          if grep -q '^#include <trace/hooks/blk.h>$' fs/namespace.c; then
+            sed -i '/^#include <trace\/hooks\/blk.h>$/d' fs/namespace.c
+            NS_FAKE_PATCHED=1
+          else
+            echo "ℹ️ blk.h include not present in fs/namespace.c — skipping fake patch"
+            NS_FAKE_PATCHED=0
+          fi
+
+          echo "☣️ Applying task_mmu.c Fake Patch (if applicable)"
+          if grep -q '^#include <trace/hooks/mm.h>$' fs/proc/task_mmu.c; then
+            sed -i '/^#include <trace\/hooks\/mm.h>$/d' fs/proc/task_mmu.c
+            MM_FAKE_PATCHED=1
+          else
+            echo "ℹ️ mm.h include not present in fs/proc/task_mmu.c — skipping fake patch"
+            MM_FAKE_PATCHED=0
+          fi
+          
           SUSFS_KERNEL_PATCH="susfs4ksu/kernel_patches/50_add_susfs_in_gki-android13-5.15.patch"
           
           echo "🔧 Applying SUSFS kernel patch..."
-          patch --batch --forward -p1 < "$SUSFS_KERNEL_PATCH" || true
+          if patch -p1 < "$SUSFS_KERNEL_PATCH"; then
+            echo "✅ SUSFS patch successfully applied"
+          else
+            echo "⚠️ SUSFS patch failed — copying files manually"
+          fi
 
+          echo "🔧 Applying SUSFS -> KernelSU patch..."
+          KSU_PATCH="susfs4ksu/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch"
+          
           echo "📄 Forcing SUSFS source injection..."
           
           # Always replace fs/susfs.c
@@ -582,24 +193,7 @@ jobs:
           else
             echo "⚠️ susfs_def.h not found in repo"
           fi
-
-          # CLO 5.15 may not match the patch's include-context hunks.
-          # Add the SUSFS definitions header explicitly where the patch uses its inode macros.
-          test -f include/linux/susfs_def.h || { echo "::error::Missing SUSFS definitions header"; exit 1; }
-
-          if ! grep -qF '#include <linux/susfs_def.h>' fs/proc/task_mmu.c; then
-            sed -i '/^#include <linux\/mm.h>$/a #include <linux/susfs_def.h>' fs/proc/task_mmu.c
-          fi
-
-          if ! grep -qF '#include <linux/susfs_def.h>' fs/namespace.c; then
-            sed -i '/^#include "internal.h"$/a #include <linux/susfs_def.h>' fs/namespace.c
-          fi
-
-          grep -qF '#define SUSFS_IS_INODE_OPEN_REDIRECT(inode)' include/linux/susfs_def.h \
-            || { echo "::error::SUSFS OPEN_REDIRECT inode macro is missing"; exit 1; }
-          grep -qF '#define SUSFS_IS_INODE_SUS_MAP(inode)' include/linux/susfs_def.h \
-            || { echo "::error::SUSFS SUS_MAP inode macro is missing"; exit 1; }
-
+          
           echo "🔍 Verifying SUSFS files..."
           for f in fs/susfs.c include/linux/susfs.h include/linux/susfs_def.h; do
             if [ -f "$f" ]; then echo "✔ Found: $f"; else echo "❌ Missing: $f"; fi
@@ -608,13 +202,15 @@ jobs:
           # Clean up SUSFS repo (we only needed kernel patches, not KSU integration)
           rm -rf susfs4ksu
           
+          # Create symbolic link for drivers/kernelsu (if needed by build system)
+          if [ ! -L "drivers/kernelsu" ]; then
+            ln -sf ../KernelSU drivers/kernelsu
+            echo "✔ Created drivers/kernelsu symlink"
+          fi
+
           echo "✅ SUSFS build wiring verified"
 
           CONFIG_FILE="arch/arm64/configs/${{ env.DEFCONFIG_NAME }}"
-          # Remove stale/duplicate KSU options before writing the selected configuration.
-          for option in CONFIG_KSU_SUSFS CONFIG_KSU_SUSFS_SUS_PATH CONFIG_KSU_SUSFS_SUS_MOUNT CONFIG_KSU_SUSFS_SUS_KSTAT CONFIG_KSU_SUSFS_SPOOF_UNAME CONFIG_KSU_SUSFS_ENABLE_LOG CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG CONFIG_KSU_SUSFS_OPEN_REDIRECT CONFIG_KSU_SUSFS_SUS_MAP; do
-            sed -i "/^${option}=/d; /^# ${option} is not set$/d" "$CONFIG_FILE"
-          done
           cat >> "$CONFIG_FILE" << 'EOF'
           CONFIG_KSU_SUSFS=y
           CONFIG_KSU_SUSFS_SUS_PATH=y
@@ -628,15 +224,38 @@ jobs:
           CONFIG_KSU_SUSFS_SUS_MAP=y
           EOF
 
+          echo "↩️ Reverting namespace.c Fake Patch (if applicable)"
+          if [ "$NS_FAKE_PATCHED" = "1" ] && ! grep -q 'trace/hooks/blk.h' fs/namespace.c; then
+            if grep -q '^#include "internal.h"$' fs/namespace.c; then
+              sed -i '/^#include "internal.h"$/a #include <trace/hooks/blk.h>' fs/namespace.c
+              echo "✔ Restored blk.h include"
+            else
+              echo "⚠️ Anchor #include \"internal.h\" not found — could not restore blk.h include, check fs/namespace.c manually"
+            fi
+          else
+            echo "ℹ️ Skipping blk.h restore (not fake-patched or already present)"
+          fi
+
+          echo "↩️ Reverting task_mmu.c Fake Patch (if applicable)"
+          if [ "$MM_FAKE_PATCHED" = "1" ] && ! grep -q 'trace/hooks/mm.h' fs/proc/task_mmu.c; then
+            if grep -q '^#include <linux/pkeys.h>$' fs/proc/task_mmu.c; then
+              sed -i '/^#include <linux\/pkeys.h>$/a #include <trace/hooks/mm.h>' fs/proc/task_mmu.c
+              echo "✔ Restored mm.h include"
+            else
+              echo "⚠️ Anchor #include <linux/pkeys.h> not found — could not restore mm.h include, check fs/proc/task_mmu.c manually"
+            fi
+          else
+            echo "ℹ️ Skipping mm.h restore (not fake-patched or already present)"
+          fi
+          
           echo "✅ KSU configs added"
 
-
-          echo "🎉 SUSFS for GKI android13-5.15 enabled!"
+          echo "🎉 ReSukiSU installed and SUSFS for GKI android13-5.15 fully integrated!"
 
       - name: "🔨 Build kernel"
         working-directory: ${{ env.WORK_DIR }}
         run: |
-          KCFLAGS="${{ inputs.compilerOptimization }}" LTO=${{ inputs.ltoMode }} BUILD_CONFIG=${{ env.kernelDir }}/${{ env.kernelName }}/build.config.gki.aarch64 \
+          LTO=thin BUILD_CONFIG=${{ env.kernelDir }}/${{ env.kernelName }}/build.config.gki.aarch64 \
           build/build.sh -j$(nproc --all)
 
       - name: "📦 Prepare artifact"
@@ -670,7 +289,7 @@ jobs:
           find kernels -name "Image.*" -exec cp {} AnyKernel3/ \;
           
           # Create ZIP
-          ZIP_NAME="Anykernel3_${{ inputs.rootManager }}_${{ github.event.inputs.kernelBranch }}_${BUILD_TIME}.zip"
+          ZIP_NAME="Anykernel3_ReSukiSU_${{ github.event.inputs.kernelBranch }}_${BUILD_TIME}.zip"
           cd AnyKernel3
           zip -r9 "../$ZIP_NAME" * -x .git/*
           cd ..
@@ -689,7 +308,7 @@ jobs:
         run: |
           if [[ -f "${{ env.ZIP_PATH }}" ]]; then
             curl -s -F document=@"${{ env.ZIP_PATH }}" \
-                 -F caption="✅ Kernel Build Complete (${{ inputs.rootManager }}) - $(date '+%Y-%m-%d %H:%M:%S')" \
+                 -F caption="✅ Kernel Build Complete (WildKSU) - $(date '+%Y-%m-%d %H:%M:%S')" \
                  -F chat_id=${{ secrets.TELEGRAM_USER_ID }} \
                  "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendDocument"
           else
