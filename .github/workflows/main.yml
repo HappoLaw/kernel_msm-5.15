@@ -88,6 +88,14 @@ on:
           - "-O2"
           - "-O3"
           - "-Os"
+      extraGovernor:
+        description: "Add Extra Governor Options"
+        required: true
+        type: choice
+        default: "reflex + vorpal"
+        options:
+          - "reflex + vorpal"
+          - "none"
 
 jobs:
   Build-Kernel:
@@ -104,6 +112,7 @@ jobs:
       kernelName: common
       DEFCONFIG_NAME: ${{ github.event.inputs.kernelDevice }}_defconfig
       WORK_DIR: ${{ github.workspace }}
+      EXTRA_GOVERNOR: "${{ inputs.extraGovernor || 'reflex + vorpal' }}"
 
     steps:
       - name: "✨ Setup workspace"
@@ -194,6 +203,128 @@ jobs:
               ;;
           esac
           echo "⏱️ Tick Rate set to ${TICK_RATE} Hz"
+
+      - name: "🎮 Inject Reflex + Vorpal Governors"
+        if: ${{ env.EXTRA_GOVERNOR == 'reflex + vorpal' }}
+        working-directory: ./${{ env.kernelDir }}/${{ env.kernelName }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          REFLEX_BASE="https://raw.githubusercontent.com/kusonekoworld-max/KonekoKernel-GKI/refs/heads/main/.github/actions/build-kernel/patches/reflex"
+          VORPAL_BASE="https://raw.githubusercontent.com/yougotme101/KonekoKernel-GKI/refs/heads/main/.github/actions/build-kernel/patches/vorpal"
+
+          fetch() {
+            curl -fsSL --retry 3 --retry-delay 2 -o "$2" "$1" \
+              || { echo "::error::Failed to download $1"; exit 1; }
+            [ -s "$2" ] || { echo "::error::Downloaded file is empty: $2"; exit 1; }
+          }
+
+          CONFIG_FILE="arch/arm64/configs/${{ env.DEFCONFIG_NAME }}"
+          mkdir -p kernel/sched
+
+          echo "::group::Inject Reflex governor"
+          fetch "$REFLEX_BASE/cpufreq_reflex.c" kernel/sched/cpufreq_reflex.c
+
+          grep -q "cpufreq_reflex.o" kernel/sched/Makefile \
+            || echo 'obj-$(CONFIG_CPU_FREQ_GOV_REFLEX) += cpufreq_reflex.o' >> kernel/sched/Makefile
+
+          if ! grep -q "config CPU_FREQ_GOV_REFLEX" drivers/cpufreq/Kconfig; then
+            cat >> drivers/cpufreq/Kconfig <<'EOF'
+
+          config CPU_FREQ_GOV_REFLEX
+            tristate "'reflex' cpufreq governor"
+            depends on CPU_FREQ && SMP
+            select CPU_FREQ_GOV_ATTR_SET
+            help
+              Reflex is a schedutil-based governor with idle-time accounting
+              and PELT-complementary exponential decay.
+          EOF
+          fi
+
+          sed -i '/^CONFIG_CPU_FREQ_GOV_REFLEX=/d; /^# CONFIG_CPU_FREQ_GOV_REFLEX is not set$/d' "$CONFIG_FILE"
+          echo "CONFIG_CPU_FREQ_GOV_REFLEX=y" >> "$CONFIG_FILE"
+          echo "::endgroup::"
+
+          echo "::group::Inject Vorpal governor and GKI 5.10 compatibility"
+          fetch "$VORPAL_BASE/cpufreq_vorpal.c" kernel/sched/cpufreq_vorpal.c
+          fetch "$VORPAL_BASE/rfx_gki510_compat.c" kernel/sched/rfx_gki510_compat.c
+
+          grep -q "cpufreq_vorpal.o" kernel/sched/Makefile \
+            || echo 'obj-$(CONFIG_CPU_FREQ_GOV_VORPAL) += cpufreq_vorpal.o' >> kernel/sched/Makefile
+          grep -q "rfx_gki510_compat.o" kernel/sched/Makefile \
+            || echo 'obj-y += rfx_gki510_compat.o' >> kernel/sched/Makefile
+
+          if ! grep -q "config CPU_FREQ_GOV_VORPAL" drivers/cpufreq/Kconfig; then
+            cat >> drivers/cpufreq/Kconfig <<'EOF'
+
+          config CPU_FREQ_GOV_VORPAL
+            tristate "'vorpal' cpufreq governor"
+            depends on CPU_FREQ && SMP
+            select CPU_FREQ_GOV_ATTR_SET
+            help
+              Vorpal is a schedutil-based governor with gaming and daily
+              profiles and thermal-aware frequency control.
+          EOF
+          fi
+
+          sed -i '/^CONFIG_CPU_FREQ_GOV_VORPAL=/d; /^# CONFIG_CPU_FREQ_GOV_VORPAL is not set$/d' "$CONFIG_FILE"
+          echo "CONFIG_CPU_FREQ_GOV_VORPAL=y" >> "$CONFIG_FILE"
+          echo "::endgroup::"
+
+          echo "::group::Fix Vorpal input-handler initialization"
+          VORPAL_C="kernel/sched/cpufreq_vorpal.c"
+
+          if ! grep -q "bool input_ok;" "$VORPAL_C"; then
+            perl -0pi -e 's{(static int __init vorpal_gov_init\(void\)\n\{\n\tint ret;\n)}{$1\tbool input_ok;\n}' "$VORPAL_C"
+          fi
+
+          if ! grep -q "input_ok = !input_register_handler" "$VORPAL_C"; then
+            perl -0pi -e 's{\tif \(input_register_handler\(&rfx_input_handler\)\)\n\t\tpr_warn\("vorpal: input handler register failed \(touch boost off\)\\n"\);}{\tinput_ok = !input_register_handler(&rfx_input_handler);\n\tif (!input_ok)\n\t\tpr_warn("vorpal: input handler register failed (touch boost off)\\n");}' "$VORPAL_C"
+          fi
+
+          if ! grep -q "if (input_ok)" "$VORPAL_C"; then
+            perl -0pi -e 's{\tret = cpufreq_register_governor\(&vorpal_gov\);\n\tif \(ret\) \{\n\t\tinput_unregister_handler\(&rfx_input_handler\);\n\t\tcancel_delayed_work_sync\(&rfx_thermal_work\);\n\t\}}{\tret = cpufreq_register_governor(&vorpal_gov);\n\tif (ret) {\n\t\tif (input_ok)\n\t\t\tinput_unregister_handler(&rfx_input_handler);\n\t\tcancel_delayed_work_sync(&rfx_thermal_work);\n\t}}' "$VORPAL_C"
+          fi
+
+          grep -q "bool input_ok;" "$VORPAL_C" \
+            || { echo "::error::Could not patch Vorpal input_ok declaration"; exit 1; }
+          grep -q "input_ok = !input_register_handler" "$VORPAL_C" \
+            || { echo "::error::Could not patch Vorpal input handler registration"; exit 1; }
+          grep -q "if (input_ok)" "$VORPAL_C" \
+            || { echo "::error::Could not patch Vorpal input handler cleanup"; exit 1; }
+          echo "::endgroup::"
+
+          echo "::group::Add Vorpal gaming scheduler integration"
+          FAIR_C="kernel/sched/fair.c"
+
+          if ! grep -q "extern int sched_gaming_active;" "$FAIR_C"; then
+            perl -0pi -e 's{(static unsigned int normalized_sysctl_sched_latency\s*=\s*6000000ULL;)}{$1\n\nextern int sched_gaming_active;\n\n#define GAMING_VRUNTIME_STRETCH\t4\n}' "$FAIR_C"
+          fi
+
+          if ! grep -q "GAMING_VRUNTIME_STRETCH - 1" "$FAIR_C"; then
+            perl -0pi -e 's{(\tcurr->vruntime \+= calc_delta_fair\(delta_exec, curr\);\n)(\tupdate_min_vruntime\(cfs_rq\);\n)}{$1\n\tif (unlikely(sched_gaming_active \&\& !entity_is_task(curr))) {\n\t\tcurr->vruntime += calc_delta_fair(delta_exec * (GAMING_VRUNTIME_STRETCH - 1), curr);\n\t} else if (unlikely(sched_gaming_active \&\& entity_is_task(curr) \&\&\n\t\t\t     curr->avg.load_avg < 100)) {\n\t\tcurr->vruntime += calc_delta_fair(delta_exec, curr);\n\t}\n$2}' "$FAIR_C"
+          fi
+
+          if ! grep -q "ideal_runtime / 2" "$FAIR_C"; then
+            perl -0pi -e 's{(\tdelta_exec = curr->sum_exec_runtime - curr->prev_sum_exec_runtime;\n)(\ttrace_android_rvh_check_preempt_tick)}{$1\n\tif (unlikely(sched_gaming_active) \&\& entity_is_task(curr)) {\n\t\tstruct task_struct *p = task_of(curr);\n\n\t\tif (p->static_prio > DEFAULT_PRIO \&\n\t\t    delta_exec > ideal_runtime / 2)\n\t\t\tresched_curr(rq_of(cfs_rq));\n\t}\n\n$2}' "$FAIR_C"
+          fi
+
+          if ! grep -q "task_of(se)->static_prio <= DEFAULT_PRIO" "$FAIR_C"; then
+            perl -0pi -e 's{(\tfor_each_sched_entity\(se\) \{\n\t\tcfs_rq = cfs_rq_of\(se\);\n\n)(\t\tupdate_load_avg\(cfs_rq, se, UPDATE_TG\);\n\t\tse_update_runnable\(se\);\n\t\tupdate_cfs_group\(se\);)}{$1\t\tif (unlikely(sched_gaming_active \&\& entity_is_task(se) \&\&\n\t\t\t     task_of(se)->static_prio <= DEFAULT_PRIO))\n\t\t\tse->vruntime -= min_t(u64, se->vruntime, NSEC_PER_MSEC);\n\n$2}' "$FAIR_C"
+          fi
+
+          if ! grep -q "Gaming task isolation" "$FAIR_C"; then
+            perl -0pi -e 's{(\tdelta = rq_clock_task\(env->src_rq\) - p->se\.exec_start;\n\n)(\treturn delta < \(s64\)sysctl_sched_migration_cost;\n\}\n)}{$1\t/* Gaming task isolation */\n\tif (sched_gaming_active) {\n\t\tif (capacity_orig_of(env->dst_cpu) < capacity_orig_of(env->src_cpu) \&\&\n\t\t    task_util(p) > (capacity_orig_of(env->src_cpu) >> 3))\n\t\t\treturn 1;\n\t\treturn delta < (s64)sysctl_sched_migration_cost * 2;\n\t}\n\n$2}' "$FAIR_C"
+          fi
+
+          for MARK in "extern int sched_gaming_active;" "GAMING_VRUNTIME_STRETCH - 1" "ideal_runtime / 2" "task_of(se)->static_prio <= DEFAULT_PRIO" "Gaming task isolation"; do
+            grep -qF "$MARK" "$FAIR_C" \
+              || { echo "::error::Vorpal scheduler integration failed: missing marker $MARK"; exit 1; }
+          done
+          echo "::endgroup::"
+
+          echo "✅ Reflex + Vorpal governors injected successfully"
 
       - name: "🔧 Setup Root Manager"
         if: matrix.variant == 'ksu'
