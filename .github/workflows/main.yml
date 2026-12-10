@@ -76,7 +76,6 @@ on:
         options:
           - "thin"
           - "full"
-          - "none"
 
 jobs:
   Build-Kernel:
