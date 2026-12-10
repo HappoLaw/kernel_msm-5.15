@@ -44,6 +44,7 @@ on:
         default: "ReSukiSU"
         options:
           - "ReSukiSU"
+          - "SukiSU-Ultra"
           - "KernelSU"
           - "BakaSU"
           - "KowSU"
@@ -162,6 +163,9 @@ jobs:
             "ReSukiSU")
               curl -LSs "https://raw.githubusercontent.com/ReSukiSU/ReSukiSU/main/kernel/setup.sh" | bash -s main
               ;;
+            "SukiSU-Ultra")
+              curl -LSs "https://raw.githubusercontent.com/SukiSU-Ultra/SukiSU-Ultra/main/kernel/setup.sh" | bash -s main
+              ;;
             "KernelSU")
               curl -LSs "https://raw.githubusercontent.com/tiann/KernelSU/main/kernel/setup.sh" | bash -s main
               ;;
@@ -190,9 +194,17 @@ jobs:
           echo "✅ $ROOT_MANAGER integration step completed"
 
       - name: "🧩 Apply SUSFS patches"
-        if: inputs.susfsSupport == 'Yes'
+        if: matrix.variant == 'ksu' && inputs.susfsSupport == 'Yes'
         working-directory: ./${{ env.kernelDir }}/${{ env.kernelName }}
+        env:
+          ROOT_MANAGER: ${{ inputs.rootManager }}
         run: |
+          if [ "$ROOT_MANAGER" = "KowSU" ]; then
+            echo "❌ The selected KowSU integration is not verified with this SUSFS4KSU patch set."
+            echo "Choose SUSFS = No or select a verified compatible manager."
+            exit 1
+          fi
+
           # Clone SUSFS4KSU for kernel patches only (not KSU integration)
           echo "📦 Cloning SUSFS4KSU for kernel patches..."
           SUSFS_REPO="https://gitlab.com/simonpunk/susfs4ksu.git"
